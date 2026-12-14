@@ -1,0 +1,245 @@
+Digital Detox & Phone De-Addiction Platform
+
+Comprehensive Software Requirements Specification (SRS) & Feature Architecture Document
+
+Document Type:
+
+Detailed Product Feature Specification
+
+Target Audience:
+
+Children, Adolescents, Adults & Parents
+
+Core Stakeholders:
+
+Psychologists, Psychiatrists, Behavioral Coaches, Platform Admins
+
+Platform Scope:
+
+Web Portal, Parent/User Mobile Apps, Tele-consultation & Clinical Workflow
+
+1. Executive Summary & System Architecture
+
+The Digital Detox & Phone De-Addiction Platform is a specialized tele-health, behavioral tracking, and psychological intervention portal designed to curb compulsive smartphone usage, screen addiction, gaming addiction, and social media dependence. The system caters to two distinct user cohorts: Kids/Adolescents (with parental supervision) and Adults (self-guided or clinician-assisted recovery). The platform seamlessly integrates clinical psychology, psychiatric assessment, automated screen-time telemetry, gamified habit formation, and secure online therapy.
+
+■ CLINICAL & COMPLIANCE COREThe system operates under strict HIPAA and GDPR-K privacy guidelines. Data collected from minors requires verified parental consent (VPC). Psychological test engines adhere to clinical standard scoring metrics (e.g., IAT, SAS-SV, PHQ-9, GAD-7) with automated triage for psychiatric escalation.
+
+1.1 Core Platform Ecosystem
+
+The ecosystem comprises eight interconnected functional modules designed to deliver end-to-end care from initial screening to long-term behavioral maintenance:
+
+Module Name
+
+Scope & Core Functionality
+
+Module 1: User & Role Management
+
+Multi-tenant authentication, adult/kid profile separation, parental linkage, role-based access control (RBAC).
+
+Module 2: Diagnostic & Assessment Engine
+
+Self-administered and parent-guided screening tests for phone addiction, anxiety, depression, and attention deficits with automated scoring.
+
+Module 3: Clinician & Consultant Portal
+
+Provider onboarding, session scheduling, EHR/EMR case management, clinical notes (SOAP), and prescription handling.
+
+Module 4: Tele-Consultation & Booking
+
+Integrated audio/video consultation, calendar synchronization, queue management, and automated reminders.
+
+Module 5: Parental Control & Supervision
+
+Screen-time telemetric dashboard, app lock triggers, goal setting, reward management, and real-time alerts.
+
+Module 6: Adult Self-De-Addiction Suite
+
+Cognitive Behavioral Therapy (CBT) modules, habit trackers, app blocking triggers, accountability buddy pairing, and detox challenges.
+
+Module 7: Gamified Reward & Habit Engine
+
+Streak tracking, achievement badges, virtual rewards, and real-world redeemable incentives for phone-free hours.
+
+Module 8: Payment, Finance & Analytics
+
+Multi-currency payment gateway, wallet system, payout management for clinicians, platform analytics, and administrative control.
+
+2. Detailed Module & Feature Specifications
+
+Module 1: User Onboarding, Authentication & Role Management
+
+Manages identity verification, profile provisioning, and security across four primary user personas: Adult Patient, Kid/Minor, Parent/Guardian, and Consultant (Psychologist/Psychiatrist).
+
+Key Features:
+
+Multi-Factor Authentication (MFA): Phone OTP, Email verification, Social Auth (Google, Apple ID), and biometric PIN setup.
+
+Parent-Child Account Linking: Seamless pairing via QR code scan or unique invite token, granting parents view/control permissions.
+
+Child Profile Setup: Age-appropriate UI themes (Gamified for ages 6-12, Teen mode for ages 13-17) with privacy-preserving boundaries.
+
+Adult Self-Registration: Independent onboarding with privacy controls, anonymized username options, and emergency contact registry.
+
+Consultant Verification Workflow: Professional registration requiring medical/psychology license submission, background verification, and specialty tagging.
+
+Module 2: Online Diagnostic, Assessment & Testing Engine
+
+Provides standardized, evidence-based psychological assessments to quantify phone addiction severity, co-occurring anxiety/depression, and cognitive distraction levels.
+
+Key Features:
+
+Standardized Addiction Tests: Smartphone Addiction Scale (SAS-SV), Young’s Internet Addiction Test (IAT), and Nomophobia Questionnaire (NMP-Q).
+
+Parental Observation Survey: Specialized assessment allowing parents to evaluate their child's behavioral changes, mood swings, screen-time conflict, and academic drop.
+
+Dynamic Adaptive Testing: Intelligent branching logic that presents follow-up questions based on risk triggers (e.g., screening for sleep deprivation or social withdrawal).
+
+Automated Severity Scoring: Real-time generation of Addiction Severity Index (Mild, Moderate, Severe, Critical) with graphical benchmark reports.
+
+Clinical Triage & Routing: Automatic recommendation engine suggesting either self-guided CBT modules, psychological counseling, or urgent psychiatric evaluation.
+
+Pre/Post Assessment Tracking: Re-testing schedules (every 14/30 days) to visualize recovery velocity and intervention efficacy over time.
+
+Module 3: Clinician & Consultant Management Portal
+
+A dedicated dashboard for licensed Psychologists, Psychiatrists, and Addiction Coaches to manage patient loads, conduct sessions, and record clinical outcomes.
+
+Key Features:
+
+Practitioner Profile & Storefront: Public profile detailing qualifications, clinical experience, languages spoken, therapeutic approach (CBT, DBT, Mindfulness), and video intro.
+
+Availability & Slot Configurator: Flexible schedule setup for recurring availability, emergency slots, break times, and session durations (30/45/60 mins).
+
+Electronic Health Records (EHR / EMR): Structured case history tracking, diagnostic test reports, assessment logs, and screening trends.
+
+SOAP Clinical Notes Engine: Formatted notes (Subjective, Objective, Assessment, Plan) with strict privacy access controls and lock features post-sign-off.
+
+Digital E-Prescription Module: Psychiatrist-only interface for prescribing pharmacological support (if needed for underlying ADHD/Anxiety) with digital signatures.
+
+Supervision & Case Escalation: Inter-consultant chat and multidisciplinary team (MDT) case transfer from psychologists to psychiatrists.
+
+Module 4: Tele-Consultation & Appointment Booking Engine
+
+Facilitates end-to-end appointment scheduling, automated reminders, and WebRTC-based high-definition video/audio sessions.
+
+Key Features:
+
+Smart Practitioner Matching: Search and filter consultants by rating, specialty (Child Psychology, Adult Addiction, Sleep Therapy), fee range, and language.
+
+Real-Time Slot Booking: Calendar integration with instant confirmation, waitlist management, and automated reschedule/cancellation rules.
+
+Embedded HD Video Sessions: HIPAA/GDPR-compliant WebRTC video engine featuring in-call screen sharing, whiteboard, and guided relaxation audio overlay.
+
+Joint Parent-Child Sessions: Multi-party video room capability supporting Parent + Child + Counselor from separate locations.
+
+Automated Notifications: SMS, WhatsApp, and push notifications for booking confirmation, 1-hour pre-session reminders, and follow-up schedules.
+
+Module 5: Parental Control, Supervision & Family Insights
+
+Empowers parents with deep behavioral analytics, healthy boundary setting, and collaborative intervention tools without destroying trust.
+
+Key Features:
+
+Screen-Time Telemetry Dashboard: Real-time breakdowns of overall phone usage, app-category distribution (Social, Gaming, Streaming), and night-time unlock frequency.
+
+Smart App Control & Schedules: Setting automated 'Bedtime Locks', 'Study Mode', and 'Family Dinner Hours' where addicting apps are restricted.
+
+Bypass & Extension Requests: Child request interface allowing kids to request 15-30 mins extra time for legitimate reasons, subject to parent approval.
+
+Behavioral Incident Logging: Parent journal tool to log mood meltdowns, screen refusal, or positive phone-free behavior for consultant review.
+
+Parent Support Community & Library: Expert articles, video guides on digital parenting, and peer-to-peer parent support forums.
+
+Module 6: Adult Self-De-Addiction & Behavioral Change Suite
+
+Designed specifically for adults seeking self-regulated recovery through cognitive restructuring and digital habit redesign.
+
+Key Features:
+
+CBT Self-Guided Modules: Interactive digital workbooks covering urge surfing, trigger identification, cognitive reframing, and stress management.
+
+App Detox Modes: Custom session block (e.g., Deep Work 2 hours, Weekend Phone Detox) with website and social app blockers.
+
+Accountability Buddy System: Pair with a peer or designated partner to share weekly screen-time reports and unlock milestones together.
+
+Urge Button & Emergency Grounding: Immediate access to 2-minute box breathing exercises, mindfulness audio clips, or emergency coach call when craving hits.
+
+Relapse Prevention Planner: Identification of high-risk situations (e.g., boredom, late-night loneliness) and personal coping action plans.
+
+Module 7: Gamified Habit Formation & Reward System
+
+Leverages positive reinforcement psychology to make screen-free hours engaging, rewarding, and fun for kids and adults alike.
+
+Key Features:
+
+Detox Streaks & Levels: Visual progression system where phone-free hours convert into experience points (XP) and level upgrades (e.g., 'Focus Master').
+
+Virtual Tree / Garden Growth: Tamagotchi-style gamification where an in-app virtual forest thrives when screen time stays below daily targets.
+
+In-App Coin Economy: Earn 'Detox Coins' for completing daily challenges, completing CBT sessions, or achieving target screen reductions.
+
+Real-World & Digital Rewards: Redeem coins for real-world incentives (e.g., books, board games, activity passes) or parent-defined custom privileges (e.g., weekend trip).
+
+Family & Peer Leaderboards: Optional friendly competitions between family members or community groups for screen-free achievements.
+
+Module 8: Payment Gateway, Billing & Financial Management
+
+Handles global transaction processing, multi-currency invoicing, platform commissions, and automated practitioner payouts.
+
+Key Features:
+
+Payment Gateway Integration: Multi-method checkout supporting Credit/Debit Cards, Net Banking, UPI, Wallet, PayPal, and Apple/Google Pay.
+
+Subscription & Package Management: Support for single consultation fees, multi-session packages (e.g., 4-week De-Addiction Bootcamp), and family subscription plans.
+
+Automated Practitioner Payouts: Platform commission deduction and automated transfer of earnings to consultant bank accounts with tax withholding (TDS/VAT).
+
+Coupon & Referral Engine: Promo code manager for marketing campaigns, corporate wellness packages, and patient referral discounts.
+
+Financial Reporting & Audit: Detailed revenue reports, refund handling, GST/sales tax invoice generation, and dispute resolution workflows.
+
+3. Technical Architecture, Privacy & Security
+
+3.1 Security & Compliance Framework
+
+Data Privacy & Encryption: End-to-end encryption (AES-256) for stored health records and TLS 1.3 for all data in transit.
+
+Compliance Readiness: HIPAA compliant storage for EMR/SOAP notes, COPPA/GDPR-K compliance for handling children's data under age 16.
+
+Role-Based Access Control (RBAC): Strict data isolation ensuring parents cannot access adult profiles, and non-assigned consultants cannot view patient EHR.
+
+3.2 Recommended Tech Stack
+
+Layer
+
+Recommended Technology
+
+Frontend (Web & Mobile)
+
+Backend Architecture
+
+Database Layer
+
+Tele-consultation / RTC
+
+Analytics & Telemetry
+
+Cloud Infrastructure
+
+4. Phased Product Implementation Roadmap
+
+Phase 1: Core Foundation (Months 1-3)
+
+User Auth, Role Setup, Basic Screening Tests, Consultant Onboarding, Slot Booking, Video Call Integration, Basic Payment Gateway.
+
+Phase 2: Parental Supervision & Gamification (Months 4-5)
+
+Parent-Child Pairing, Screen-Time Telemetry SDK, App Restriction Triggers, Rewards Engine, Virtual Garden Gamification.
+
+Phase 3: CBT Suite & Clinical EHR (Months 6-7)
+
+Adult CBT Workbooks, SOAP Notes Engine, Psychiatrist E-Prescriptions, Urge Button, Accountability Buddy System.
+
+Phase 4: Advanced AI & Scale (Months 8+)
+
+AI Behavioral Pattern Prediction, Automated Relapse Risk Detection, Enterprise/School Subscriptions, Multi-language Support.

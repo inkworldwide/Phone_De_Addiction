@@ -1,0 +1,6 @@
+@PhoneDeAddiction.WebAPI_HostAddress = http://localhost:5225
+
+GET {{PhoneDeAddiction.WebAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

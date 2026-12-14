@@ -1,0 +1,509 @@
+Diagnostic & Assessment Testing Engine Architecture
+
+Detailed Sub-Module Specifications & On-Page UI Design for Phone De-Addiction Assessments
+
+This document provides an exhaustive, field-by-field and page-by-page functional specification for Module 2: Diagnostic, Assessment & Testing Engine. Each psychological assessment is structured as an independent sub-module complete with target cohort specs, clinical scoring mechanics, on-page layout elements, questionnaire item samples, automated triage triggers, and post-assessment user report widgets.
+
+Sub-Module 2.1: Smartphone Addiction Scale (SAS-SV) – Short Version
+
+A validated, high-precision self-assessment designed to quantify behavioral dependence, craving, tolerance, and functional impairment caused by smartphone usage in adolescents and adults.
+
+2.1.1 Target Demographic & Clinical Validation
+
+Target Audience: Teenagers (Ages 13–17) and Adults (Ages 18+).
+
+Clinical Standard: Based on Kwon et al. Short Version Smartphone Addiction Scale (SAS-SV).
+
+Assessment Duration: 3 to 5 minutes (10 Likert-scale items).
+
+Primary Purpose: Establishes a baseline Addiction Severity Score (0 to 60) for personal recovery tracking or therapist intake.
+
+2.1.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: SAS-SV Assessment Interface• Hero Banner: Clear title, estimated time badge (⚡ 3 mins), and privacy assurance badge ('100% Confidential & Encrypted').• Single-Page Dynamic Card Layout: Displays 1 item at a time with a smooth slide transition or vertical stacked list with radio buttons.• Progress Bar: Real-time top progress bar indicating percentage completion (e.g., 'Question 4 of 10').• Interactive Rating Controls: 6-point Likert scale rendered as custom touch-friendly buttons (1 = Strongly Disagree to 6 = Strongly Agree).• Sticky Bottom Action Bar: Includes 'Previous Question', 'Save Draft', and 'Next / Submit Assessment'.
+
+2.1.3 Questionnaire Items & Response Schema
+
+ID
+
+Question Text
+
+Response Scale
+
+SAS-01
+
+Missing planned work due to smartphone operation.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-02
+
+Having a hard time concentrating in class, while doing assignments, or during work due to smartphone use.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-03
+
+Feeling pain in the wrists or at the back of the neck while using a smartphone.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-04
+
+Won't be able to stand not having a smartphone.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-05
+
+Feeling impatient and fretful when I am not holding my smartphone.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-06
+
+Having my smartphone on my mind even when I am not using it.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-07
+
+I will never give up using my smartphone even if my daily life is greatly affected by it.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-08
+
+Constantly checking my smartphone so as not to miss conversations between other people on Twitter or Facebook/Instagram.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-09
+
+Using my smartphone longer than I intended.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+SAS-10
+
+The people around me tell me that I use my smartphone too much.
+
+1 (Strongly Disagree) – 6 (Strongly Agree)
+
+2.1.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Male Cut-off threshold: Score ≥ 31 indicates high risk of smartphone addiction.
+
+Female Cut-off threshold: Score ≥ 33 indicates high risk of smartphone addiction.
+
+Triage Action (High Risk): System triggers automated CTA for 1-on-1 Psychologist Consultation & unlocks CBT Module 1.
+
+Triage Action (Low/Moderate Risk): Enrolls user in Self-Guided 14-Day Digital Detox Challenge.
+
+2.1.5 On-Page Result & Report Widget Specification
+
+Visual Gauge Meter: Semi-circle speedometer widget showing exact score out of 60 (Green: 10-21, Yellow: 22-30, Red: 31-60).
+
+Behavioral Breakdown Breakdown: Bar charts segmenting scores across 3 sub-factors: Physical Symptoms, Withdrawal, and Daily Life Disturbance.
+
+Downloadable PDF Button: 'Download Official Clinical Intake Summary (PDF)' with practitioner signature space.
+
+Sub-Module 2.2: Young’s Internet & Screen Addiction Test (IAT-20)
+
+A comprehensive 20-item diagnostic tool measuring mild, moderate, and severe screen/internet addiction, evaluating psychological impact, emotional escape, and social neglect.
+
+2.2.1 Target Demographic & Clinical Validation
+
+Target Audience: Adults (18+), University Students, and Working Professionals.
+
+Clinical Standard: Dr. Kimberly Young’s Internet Addiction Test (IAT).
+
+Assessment Duration: 7 to 10 minutes (20 items).
+
+Primary Purpose: Detailed diagnostic assessment required prior to psychiatric or psychological therapy sessions.
+
+2.2.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: IAT-20 Assessment Interface• Multi-Step Wizard Layout: Form broken into 4 logical steps (5 questions per step) to prevent user fatigue.• Auto-Save & Resume: Automatically stores progress in local storage/user account state if abandoned midway.• Sticky Header: Displays test title, step counter ('Step 2 of 4'), and estimated remaining time ('Remaining: ~4 mins').• Response Scale UI: 5-point radio button matrix (1 = Rarely, 2 = Occasionally, 3 = Frequently, 4 = Often, 5 = Always).
+
+2.2.3 Questionnaire Items & Response Schema
+
+ID
+
+Question Text (Sample Items 1-10 of 20)
+
+Response Scale
+
+IAT-01
+
+How often do you find that you stay online or on your phone longer than you intended?
+
+1 (Rarely) – 5 (Always)
+
+IAT-02
+
+How often do you neglect household chores to spend more time on your phone?
+
+1 (Rarely) – 5 (Always)
+
+IAT-03
+
+How often do you prefer the excitement of the screen/internet to intimacy with your partner?
+
+1 (Rarely) – 5 (Always)
+
+IAT-04
+
+How often do you form new relationships with fellow screen/online users?
+
+1 (Rarely) – 5 (Always)
+
+IAT-05
+
+How often do others in your life complain to you about the amount of time you spend on your phone?
+
+1 (Rarely) – 5 (Always)
+
+IAT-06
+
+How often do your grades or school/work suffer because of the amount of time you spend online?
+
+1 (Rarely) – 5 (Always)
+
+IAT-07
+
+How often do you check your messages or phone before doing something else that you need to do?
+
+1 (Rarely) – 5 (Always)
+
+IAT-08
+
+How often does your job performance or productivity suffer because of the internet/phone?
+
+1 (Rarely) – 5 (Always)
+
+IAT-09
+
+How often do you become defensive or secretive when anyone asks you what you do on your phone?
+
+1 (Rarely) – 5 (Always)
+
+IAT-10
+
+How often do you block out disturbing thoughts about your life with soothing thoughts of the internet/phone?
+
+1 (Rarely) – 5 (Always)
+
+2.2.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Score 0–30 (Normal): Average usage. No intervention required.
+
+Score 31–49 (Mild Addiction): Frequent usage causing mild friction. Recommend self-guided CBT & screen-time blocker.
+
+Score 50–79 (Moderate Addiction): Experiencing significant problems due to screen use. Prompt booking with addiction psychologist.
+
+Score 80–100 (Severe Addiction): Screen use causing severe impairment. Mandatory psychiatric & clinical evaluation alert.
+
+2.2.5 On-Page Result & Report Widget Specification
+
+Severity Classification Banner: Color-coded top card (Red = Severe, Orange = Moderate, Yellow = Mild, Green = Normal).
+
+Impact Heatmap: Visual chart categorizing impact into 4 domains: Productivity, Emotional State, Social Life, Sleep Quality.
+
+Instant Booking Button: 'Book 1-on-1 Consultation with Matched Therapist' with pre-selected test report attached.
+
+Sub-Module 2.3: Parental Observation & Child Behavioral Survey
+
+A parent-facing assessment designed to capture indirect behavioral observations, emotional meltdowns, academic changes, and bedtime screen conflicts regarding their child.
+
+2.3.1 Target Demographic & Clinical Validation
+
+Target Audience: Parents, Legal Guardians, and School Counselors evaluating children aged 5 to 17.
+
+Clinical Standard: Parental Screen Impairment Index (PSII) combined with Pediatric Symptom Checklist (PSC) screening triggers.
+
+Assessment Duration: 5 minutes (12 items).
+
+Primary Purpose: Gives clinicians an objective parental perspective on child screen addiction and family conflict.
+
+2.3.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: Parent Assessment Interface• Child Selector Dropdown: Allows parents with multiple linked children to select which child profile is being assessed.• Warm, Supportive Aesthetics: Empathetic onboarding copy reassuring parents ('We are here to support your child, not judge').• Mobile-Optimized Grid: Large touch buttons optimized for mobile web / parent smartphone app.• Contextual Help Tooltips: Info icon next to complex behavioral terms (e.g., explaining 'screen-induced rage' or 'phantom vibration syndrome').
+
+2.3.3 Questionnaire Items & Response Schema
+
+ID
+
+Parental Observation Question
+
+Frequency Rating
+
+PAR-01
+
+Does your child become angry, aggressive, or throw tantrums when asked to put the phone away?
+
+0 (Never) – 3 (Almost Always)
+
+PAR-02
+
+Does your child sneak their phone into bed after light-out or wake up during the night to check notifications?
+
+0 (Never) – 3 (Almost Always)
+
+PAR-03
+
+Have you noticed a drop in your child's academic performance or incomplete homework due to screen time?
+
+0 (Never) – 3 (Almost Always)
+
+PAR-04
+
+Does your child withdraw from family meals, outdoor sports, or offline friends to stay on screens?
+
+0 (Never) – 3 (Almost Always)
+
+PAR-05
+
+Does your child lie or conceal the amount of time they spend gaming or on social media?
+
+0 (Never) – 3 (Almost Always)
+
+PAR-06
+
+Does your child lose interest in hobbies or activities they used to love before getting a smartphone?
+
+0 (Never) – 3 (Almost Always)
+
+2.3.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Family Conflict Score (0–18): Calculates family stress levels caused by device usage.
+
+Parental Intervention Trigger: If aggression/tantrum items (PAR-01) score ≥ 2, system recommends Joint Parent-Child Therapy sessions.
+
+Automated Screen Limit Recommendation: Generates recommended daily screen quotas and curfew times based on child's age group.
+
+2.3.5 On-Page Result & Report Widget Specification
+
+Child Behavioral Health Summary: Visual radar chart evaluating 4 categories: Mood Stability, Sleep Hygiene, Social Connection, Academic Focus.
+
+Recommended Action Checklist: Step-by-step guidance for setting up screen-free zones in the home.
+
+Parent-Child Joint Consultation CTA: One-click booking widget for specialized Child Psychologist consultation.
+
+Sub-Module 2.4: Nomophobia Questionnaire (NMP-Q)
+
+Evaluates 'No-Mobile-Phone-Phobia'—the specific psychological anxiety, fear, and discomfort experienced when a smartphone is unavailable, out of battery, or disconnected.
+
+2.4.1 Target Demographic & Clinical Validation
+
+Target Audience: Teenagers, College Students, and Adults.
+
+Clinical Standard: Yildirim & Correia Nomophobia Questionnaire (NMP-Q).
+
+Assessment Duration: 4 to 6 minutes (20 items).
+
+Primary Purpose: Identifies separation anxiety and panic responses tied to digital disconnection.
+
+2.4.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: NMP-Q Assessment Interface• 7-Point Slider / Button Interface: Interactive rating scale from 1 (Not at all true) to 7 (Extremely true).• Focused Clean Layout: Minimal distraction mode with dark/light mode toggle to ensure comfortable completion.• Real-Time Category Counter: Groups questions into 4 sub-scales rendered in distinct tab views or progressive scroll.
+
+2.4.3 Questionnaire Items & Response Schema (Sample Items)
+
+ID
+
+Nomophobia Assessment Item
+
+7-Point Rating Scale
+
+NMP-01
+
+I would feel uncomfortable if I did not have constant access to information through my smartphone.
+
+1 (Not at all True) – 7 (Extremely True)
+
+NMP-02
+
+I would be annoyed if I could not look up information on my smartphone when I wanted to do so.
+
+1 (Not at all True) – 7 (Extremely True)
+
+NMP-03
+
+Being unable to get the news (e.g., happenings, weather) on my smartphone would make me nervous.
+
+1 (Not at all True) – 7 (Extremely True)
+
+NMP-04
+
+I would be annoyed if I could not use my smartphone and/or its capabilities when I wanted to do so.
+
+1 (Not at all True) – 7 (Extremely True)
+
+NMP-05
+
+Running out of battery in my smartphone would scare me.
+
+1 (Not at all True) – 7 (Extremely True)
+
+NMP-06
+
+If I were to run out of credit or hit my data limit, I would panic.
+
+1 (Not at all True) – 7 (Extremely True)
+
+2.4.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Score 20 (Absence of Nomophobia): No separation anxiety detected.
+
+Score 21–59 (Mild Nomophobia): Slight anxiety when disconnected. Auto-suggests mindfulness and grounding exercises.
+
+Score 60–99 (Moderate Nomophobia): Significant panic regarding lost connectivity. Unlocks 'Panic Button / Urge Surfing' app features.
+
+Score 100–140 (Severe Nomophobia): Severe separation panic. Prompts booking with an Anxiety & Addiction Specialist.
+
+2.4.5 On-Page Result & Report Widget Specification
+
+Anxiety Vector Breakdown: Radar chart depicting 4 dimensions: Not Being Able to Communicate, Losing Connectedness, Not Being Able to Access Information, Giving Up Convenience.
+
+Desensitization Action Plan: Step-by-step 'Phone Separation Exposure Exercises' (e.g., 15-minute phone-free walk).
+
+Sub-Module 2.5: Co-Occurring Mental Health Screener (PHQ-9 & GAD-7)
+
+Screens for secondary underlying mental health conditions (Depression and Generalized Anxiety) that frequently drive or result from severe phone de-addiction issues.
+
+2.5.1 Target Demographic & Clinical Validation
+
+Target Audience: Adults (18+) and Adolescents (PHQ-A variant for ages 12–17).
+
+Clinical Standard: Patient Health Questionnaire-9 (PHQ-9) & Generalized Anxiety Disorder-7 (GAD-7).
+
+Assessment Duration: 4 to 6 minutes (16 items combined).
+
+Primary Purpose: Clinical triage to detect if screen addiction is a coping mechanism for underlying mood disorders or depression.
+
+2.5.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: PHQ-9 / GAD-7 Screener Interface• High-Privacy Dark Mode Option: Minimalist UI focusing on patient comfort during sensitive mental health questions.• Safety & Crisis Banner: Immediate persistent top banner displaying helpline numbers if self-harm indicators (PHQ Question 9) are flagged.• 4-Point Likert Choice Cards: Large tap targets (0 = Not at all, 1 = Several days, 2 = More than half the days, 3 = Nearly every day).
+
+2.5.3 Questionnaire Items & Response Schema (Sample Screener Items)
+
+ID
+
+Screener Question Text
+
+Response Options
+
+PHQ-01
+
+Little interest or pleasure in doing things.
+
+0 (Not at all) – 3 (Nearly every day)
+
+PHQ-02
+
+Feeling down, depressed, or hopeless.
+
+0 (Not at all) – 3 (Nearly every day)
+
+PHQ-09
+
+Thoughts that you would be better off dead, or of hurting yourself in some way.
+
+0 (Not at all) – 3 (Nearly every day)
+
+GAD-01
+
+Feeling nervous, anxious, or on edge.
+
+0 (Not at all) – 3 (Nearly every day)
+
+GAD-02
+
+Not being able to stop or control worrying.
+
+0 (Not at all) – 3 (Nearly every day)
+
+GAD-04
+
+Trouble relaxing.
+
+0 (Not at all) – 3 (Nearly every day)
+
+2.5.4 Automated Scoring Mechanics & Diagnostic Triage
+
+PHQ-9 Score ≥ 15 (Severe Depression): Flags high priority in clinical queue; triggers automatic referral to Psychiatrist.
+
+GAD-7 Score ≥ 15 (Severe Anxiety): Suggests anxiety-driven phone usage; routes to Anxiety-focused CBT & Clinical Psychologist.
+
+CRITICAL SAFETY ESCALATION: If PHQ-09 > 0, system presents immediate emergency crisis intervention modal and notifies clinical admin.
+
+2.5.5 On-Page Result & Report Widget Specification
+
+Dual Severity Cards: Side-by-side metric cards for Depression Index (PHQ-9) and Anxiety Index (GAD-7).
+
+Psychiatrist Match Widget: Direct booking card pre-filtering consultants who specialize in dual-diagnosis (Addiction + Mood Disorders).
+
+3. Comprehensive Testing Engine Functional Matrix
+
+Summary matrix mapping all 5 diagnostic sub-modules, target personas, scoring metrics, and system actions:
+
+Sub-Module
+
+Target Cohort
+
+Scoring Scale
+
+Clinical Benchmark
+
+Automated Triage Action
+
+Sub-Module 2.1: SAS-SV
+
+Teens & Adults
+
+0 - 60 Score
+
+Cut-off: M≥31, F≥33
+
+Triggers CBT Module 1 or Psychologist Consultation
+
+Sub-Module 2.2: IAT-20
+
+Adults & Professionals
+
+0 - 100 Score
+
+4 Severity Tiers
+
+Comprehensive Clinical EMR report & Therapy Booking
+
+Sub-Module 2.3: Parental Survey
+
+Parents & Guardians
+
+0 - 18 Conflict Score
+
+Aggression / Tantrum Flag
+
+Recommends Joint Parent-Child Therapy & Screen Limits
+
+Sub-Module 2.4: NMP-Q
+
+Teens & Adults
+
+20 - 140 Score
+
+4 Anxiety Sub-scales
+
+Unlocks Urge Surfing Button & Separation Exercises
+
+Sub-Module 2.5: PHQ-9 / GAD-7
+
+Adolescents & Adults
+
+Dual 0-27 & 0-21 Scores
+
+Depression/Anxiety Tiers
+
+Emergency Crisis Modal / Psychiatrist Dual-Diagnosis Referral

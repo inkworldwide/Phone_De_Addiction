@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Phone De-Addiction Platform — Role-Based Demo User Manual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Raleway:wght@500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 14mm 18mm 14mm;
+    @bottom-center {
+      content: "PhoneDeAddict Healthcare Platform — Confidential User Manual";
+      font-family: 'Poppins', sans-serif;
+      font-size: 8pt;
+      color: #8898aa;
+    }
+    @bottom-right {
+      content: "Page " counter(page);
+      font-family: 'Poppins', sans-serif;
+      font-size: 8pt;
+      font-weight: 600;
+      color: #186AAB;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    color: #202A30;
+    background-color: #ffffff;
+    line-height: 1.55;
+    font-size: 9.5pt;
+    margin: 0;
+    padding: 0;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Poppins', sans-serif;
+    color: #202A30;
+    margin-top: 0;
+    font-weight: 700;
+  }
+
+  .font-raleway {
+    font-family: 'Raleway', sans-serif;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .page-break {
+    page-break-before: always;
+  }
+
+  /* Cover Page */
+  .cover {
+    min-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 30px 10px 10px 10px;
+    border-bottom: 4px solid #186AAB;
+  }
+
+  .brand-logo-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-icon {
+    width: 48px;
+    height: 48px;
+    background: #186AAB;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 24px;
+    font-weight: 800;
+  }
+
+  .brand-title {
+    font-size: 24pt;
+    font-weight: 800;
+    color: #202A30;
+    letter-spacing: -0.5px;
+  }
+
+  .brand-title span {
+    color: #186AAB;
+  }
+
+  .brand-sub {
+    font-size: 8.5pt;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: #64748b;
+    font-weight: 600;
+  }
+
+  .cover-hero-box {
+    background: linear-gradient(135deg, #182634 0%, #186AAB 100%);
+    color: white;
+    padding: 36px 30px;
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(24, 106, 171, 0.2);
+    margin: 30px 0;
+  }
+
+  .cover-badge {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 8pt;
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: #38BDF8;
+    margin-bottom: 14px;
+  }
+
+  .cover-title {
+    font-size: 26pt;
+    line-height: 1.2;
+    font-weight: 800;
+    color: white;
+    margin-bottom: 12px;
+    text-transform: uppercase;
+  }
+
+  .cover-subtitle {
+    font-size: 11pt;
+    color: #E2E8F0;
+    max-width: 90%;
+    font-weight: 400;
+    line-height: 1.6;
+  }
+
+  .metadata-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-top: 20px;
+  }
+
+  .metadata-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+
+  .metadata-label {
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 700;
+    color: #186AAB;
+    margin-bottom: 3px;
+  }
+
+  .metadata-val {
+    font-size: 9.5pt;
+    font-weight: 600;
+    color: #202A30;
+  }
+
+  .compliance-ribbon {
+    background: #F0FDF4;
+    border: 1px solid #BBF7D0;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 8.5pt;
+    color: #166534;
+  }
+
+  /* Section Styling */
+  .section-tag {
+    font-family: 'Raleway', sans-serif;
+    color: #186AAB;
+    font-size: 8pt;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .section-tag::before {
+    content: "";
+    display: inline-block;
+    width: 20px;
+    height: 3px;
+    background: #186AAB;
+    border-radius: 2px;
+  }
+
+  .section-title {
+    font-size: 15pt;
+    font-weight: 800;
+    color: #202A30;
+    text-transform: uppercase;
+    letter-spacing: -0.3px;
+    margin-bottom: 10px;
+    border-bottom: 2px solid #EBF3F9;
+    padding-bottom: 6px;
+  }
+
+  .role-header-banner {
+    background: #F8FAFC;
+    border-left: 5px solid #186AAB;
+    border-radius: 0 12px 12px 0;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .role-name {
+    font-size: 13pt;
+    font-weight: 800;
+    color: #202A30;
+    text-transform: uppercase;
+  }
+
+  .role-badge {
+    background: #EBF3F9;
+    color: #186AAB;
+    border: 1px solid #BFDBFE;
+    padding: 4px 10px;
+    border-radius: 15px;
+    font-size: 8pt;
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .credentials-box {
+    background: #262F36;
+    color: white;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 8.5pt;
+  }
+
+  .cred-item strong {
+    color: #38BDF8;
+  }
+
+  .step-card {
+    background: #ffffff;
+    border: 1px solid #eef2f6;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+  }
+
+  .step-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+
+  .step-num {
+    width: 22px;
+    height: 22px;
+    background: #186AAB;
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8pt;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .step-title {
+    font-weight: 700;
+    font-size: 10pt;
+    color: #202A30;
+  }
+
+  .step-desc {
+    font-size: 8.5pt;
+    color: #475569;
+    margin: 0;
+    padding-left: 32px;
+  }
+
+  .click-path {
+    background: #f1f5f9;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8pt;
+    color: #0f172a;
+    display: inline-block;
+    margin-top: 6px;
+  }
+
+  .alert-clinical {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-left: 4px solid #D97706;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 8pt;
+    color: #92400E;
+    margin-top: 8px;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+    margin: 14px 0;
+  }
+
+  th {
+    background-color: #186AAB;
+    color: #ffffff;
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 7.5pt;
+    letter-spacing: 0.5px;
+    padding: 8px 10px;
+    text-align: left;
+  }
+
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  tr:nth-child(even) td {
+    background-color: #F8FAFC;
+  }
+
+  .pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 7pt;
+    font-weight: 700;
+    font-family: 'Raleway', sans-serif;
+    text-transform: uppercase;
+  }
+
+  .pill-blue { background: #EBF3F9; color: #186AAB; }
+  .pill-green { background: #DCFCE7; color: #15803D; }
+  .pill-amber { background: #FEF3C7; color: #B45309; }
+  .pill-red { background: #FFE4E6; color: #BE123C; }
+</style>
+</head>
+<body>
+
+  <!-- COVER PAGE -->
+  <div class="cover">
+    <div class="brand-logo-container">
+      <div class="brand-icon">⚕</div>
+      <div>
+        <div class="brand-title">Phone<span>DeAddict</span></div>
+        <div class="brand-sub">Digital Behavioral Health & Clinical Therapeutics Platform</div>
+      </div>
+    </div>
+
+    <div class="cover-hero-box">
+      <div class="cover-badge">Standard Operating Procedure & Demo Guide</div>
+      <div class="cover-title">Role-Based Demo<br>User Manual</div>
+      <div class="cover-subtitle">
+        A structured, click-by-click operational guide for evaluators, psychologists, psychiatrists, parents, and administrative auditors to experience all workflows of the Phone De-Addiction ecosystem.
+      </div>
+    </div>
+
+    <div>
+      <div class="metadata-grid">
+        <div class="metadata-card">
+          <div class="metadata-label">Document Version</div>
+          <div class="metadata-val">v2.4 (Production Ready)</div>
+        </div>
+        <div class="metadata-card">
+          <div class="metadata-label">Target Audience</div>
+          <div class="metadata-val">Clinical Evaluators & Demo Testers</div>
+        </div>
+        <div class="metadata-card">
+          <div class="metadata-label">Live Test URL</div>
+          <div class="metadata-val">http://localhost:3000</div>
+        </div>
+      </div>
+
+      <div class="compliance-ribbon">
+        <strong>Governance Standards:</strong> Built in accordance with Indian DPDP Act 2023 (Verified Minor Consent), HIPAA Security & Privacy Rules, and DSM-5 / ICD-11 Behavioral Addiction Diagnostic Criteria.
+      </div>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- TABLE OF CONTENTS & QUICK START -->
+  <div>
+    <div class="section-tag">Platform Navigation</div>
+    <h2 class="section-title">Quick Demo Setup & 1-Click Role Switcher</h2>
+    
+    <p>The platform includes a <strong>universal demo impersonation engine</strong> enabling evaluators to test all 7 user roles immediately without creating accounts, checking emails, or memorizing passwords.</p>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">⚡</div>
+        <div class="step-title">How to Switch Roles During a Live Demo</div>
+      </div>
+      <p class="step-desc">
+        Locate the top utility bar at the top of your screen. Click the <strong>"Switch Role Demo ▾"</strong> dropdown. Select any of the pre-loaded personas to instantly log into that role's private portal:
+      </p>
+      <div style="padding-left: 32px; margin-top: 8px;">
+        <span class="pill pill-blue">Adult Patient</span>
+        <span class="pill pill-green">Parent / Guardian</span>
+        <span class="pill pill-amber">Child (Aarav, 14)</span>
+        <span class="pill pill-blue">Psychologist</span>
+        <span class="pill pill-blue">Psychiatrist</span>
+        <span class="pill pill-red">Super Administrator</span>
+      </div>
+    </div>
+
+    <div class="section-tag" style="margin-top: 24px;">Role 1</div>
+    <h2 class="section-title">Public Guest Visitor (Unauthenticated)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Public Guest Visitor</div>
+        <div style="font-size: 8pt; color: #64748b;">Access Level: Anonymous Educational & Emergency Access</div>
+      </div>
+      <span class="role-badge">No Sign-In Required</span>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Explore the 5-Slide Phone De-Addiction Hero Carousel</div>
+      </div>
+      <p class="step-desc">
+        Observe the rotating slides specifically themed around smartphone screen addiction, 2-minute urge surfing, bedtime sleep disruption, and family agreements. Hover over the slider to test Pause-on-Hover, or use the `<` and `>` buttons.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Take the Free 3-Minute SAS-SV Screening</div>
+      </div>
+      <p class="step-desc">
+        Click the green <strong>"⚡ FREE SAS-SV TEST"</strong> pill in the navigation menu. Complete the 10 psychometrically normed Likert scale questions (1 to 6). Notice questions are auto-saved per item.
+      </p>
+      <div class="step-desc click-path">Navigation: Click "FREE SAS-SV TEST" &rarr; Answer Items 1-10 &rarr; Submit Assessment</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-title">Inspect Server-Side Diagnostic Results & Printable Report</div>
+      </div>
+      <p class="step-desc">
+        Review the calculated Total Score (e.g. 42/60), the risk category (Moderate Dependency), sub-domain vectors (Withdrawal Symptoms, Daily Life Disturbance), and clinical recommendations. Click <strong>"Print / Save Clinical PDF"</strong> for medical records.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">4</div>
+        <div class="step-title">Test Emergency Crisis Interception Gate</div>
+      </div>
+      <p class="step-desc">
+        Click the red <strong>"24/7 Crisis Hotline: 14416 (Tele-MANAS) / 988"</strong> in the top bar. The crisis assistance modal launches with direct calling links to national mental health support.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ROLE 2: ADULT PATIENT -->
+  <div>
+    <div class="section-tag">Role 2</div>
+    <h2 class="section-title">Adult Patient (Habit Restructuring Hub)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Vikram Sengupta (Adult Recovery)</div>
+        <div style="font-size: 8pt; color: #64748b;">Clinical Stage: Cognitive Restructuring (12-Day Streak)</div>
+      </div>
+      <span class="role-badge">Adult Cohort</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> adult@example.com</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Adult CBT (`adult-hub`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Daily Screen Time Quota Check-In</div>
+      </div>
+      <p class="step-desc">
+        View the live quota card (85 mins logged / 120 mins target). Under <strong>"Daily Screen Time Check-In"</strong>, adjust your entertainment minutes and bedtime shutoff time (e.g. 22:30), then click <strong>"Log Daily Check-In"</strong>.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Launch the 2-Minute SOS Urge Surfer</div>
+      </div>
+      <p class="step-desc">
+        Click the red <strong>"2-Min Urge Surfer"</strong> button in the banner. Follow the animated diaphragmatic breathing circle through 3 clinical phases (Acknowledge, Paced Breathing, Cognitive Reframe). Complete to earn <strong>+10 Detox Coins</strong>.
+      </p>
+      <div class="step-desc click-path">Banner &rarr; Click "2-Min Urge Surfer" &rarr; Ride Wave &rarr; Claim Coins</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-title">Complete a Guided CBT Workbook</div>
+      </div>
+      <p class="step-desc">
+        In the CBT section, select <strong>"CBT-01: Identifying Digital Triggers"</strong>. Enter an action plan in the text box (e.g. <em>"Charge phone outside the bedroom tonight"</em>) and click <strong>"Submit Reflection"</strong> to claim <strong>+15 Detox Coins</strong>.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">4</div>
+        <div class="step-title">Join WebRTC Tele-Consultation</div>
+      </div>
+      <p class="step-desc">
+        Under Psychological Tele-Consultations, find the booked session with Dr. Priya Sharma and click <strong>"Enter Video Room"</strong> to test the video modal.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ROLE 3 & 4: PARENT & CHILD -->
+  <div>
+    <div class="section-tag">Role 3</div>
+    <h2 class="section-title">Parent / Guardian (Family Screen Pacts)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Sunita Verma (Guardian)</div>
+        <div style="font-size: 8pt; color: #64748b;">Paired Child: Aarav Verma (Age 14)</div>
+      </div>
+      <span class="role-badge">Parent Cohort</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> parent@example.com</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Family Pacts (`parent-portal`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Review Paired Child Screen Time Status</div>
+      </div>
+      <p class="step-desc">
+        Inspect Aarav's card showing real-time daily usage (1h 45m out of 2h 00m limit) and active screen contract rules.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Configure Collaborative Family Screen Contract</div>
+      </div>
+      <p class="step-desc">
+        Toggle <strong>Device-Free Dinner</strong> (8:00 PM – 9:00 PM) or adjust the <strong>Bedtime Device Curfew</strong> (9:30 PM Shutdown). Click <strong>"Update Screen Contract"</strong> to sync with child device.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-title">Approve / Decline Screen Time Requests</div>
+      </div>
+      <p class="step-desc">
+        Under pending requests, review Aarav's request (<em>"+30 Mins for Science Project"</em>). Click <strong>"Approve (+30m)"</strong> to grant time without confrontation.
+      </p>
+    </div>
+
+    <div class="section-tag" style="margin-top: 24px;">Role 4</div>
+    <h2 class="section-title">Child / Teenager (Paired Adolescent)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Aarav Verma (Teenager, Age 14)</div>
+        <div style="font-size: 8pt; color: #64748b;">Guardian: Sunita Verma | Indian DPDP Act Verified Minor</div>
+      </div>
+      <span class="role-badge">Adolescent Cohort</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> aarav@example.com</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Family Pacts (`parent-portal`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Explore Non-Punitive Gamified Dashboard</div>
+      </div>
+      <p class="step-desc">
+        Review daily screen quota countdown, current streak, and agreed house rules presented positively rather than as punishment.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Submit Homework Screen Time Extension</div>
+      </div>
+      <p class="step-desc">
+        Click <strong>"Request Screen Time Extension"</strong>, select reason tag <em>"School Homework"</em>, enter 30 mins, and submit directly to parent for approval.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ROLE 5 & 6: CLINICIANS -->
+  <div>
+    <div class="section-tag">Role 5</div>
+    <h2 class="section-title">Clinical Psychologist (EMR Suite)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Dr. Priya Sharma (PhD, Clinical Psychologist)</div>
+        <div style="font-size: 8pt; color: #64748b;">Specialty: Smartphone Addiction Scale (SAS-SV) & Adult CBT</div>
+      </div>
+      <span class="role-badge">Clinician EMR</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> dr.sharma@phonedetox.org</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Clinician EMR (`clinician-portal`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Review Automated Pre-Session Intake Briefs</div>
+      </div>
+      <p class="step-desc">
+        Select patient Vikram Sengupta. Notice his pre-computed SAS-SV score (42/60), sleep disruption index, and withdrawal risk factors automatically summarized before the session starts.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Draft & Sign Clinical SOAP Documentation</div>
+      </div>
+      <p class="step-desc">
+        Open the SOAP notes editor. Review Subjective (night doomscrolling), Objective (SAS-SV score), Assessment (behavioral screen dependency), and Plan (CBT workbook assignment). Click <strong>"Sign & Finalize Medical Record"</strong>.
+      </p>
+    </div>
+
+    <div class="section-tag" style="margin-top: 24px;">Role 6</div>
+    <h2 class="section-title">Neuro-Psychiatrist (Clinical Triage & e-Rx)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Dr. Rajesh Kapoor (MD, Neuro-Psychiatrist)</div>
+        <div style="font-size: 8pt; color: #64748b;">Specialty: Mood Disorders, Gaming Withdrawal & Sleep Pharmacology</div>
+      </div>
+      <span class="role-badge">Medical Prescriber</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> dr.kapoor@phonedetox.org</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Clinician EMR (`clinician-portal`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Review Co-Occurring Mental Health Triage (PHQ-9)</div>
+      </div>
+      <p class="step-desc">
+        Evaluate patient profiles combining high gaming screen time with depression/anxiety indicators to determine clinical pharmacological vs behavioral treatment paths.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Authorize Electronic Prescription (e-Rx)</div>
+      </div>
+      <p class="step-desc">
+        Prescribe sleep-hygiene supportive regimens (e.g. Melatonin 3mg before bedtime) with verified digital signature compliant with healthcare tele-practice guidelines.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ROLE 7: SUPER ADMIN -->
+  <div>
+    <div class="section-tag">Role 7</div>
+    <h2 class="section-title">Super Administrator (Governance & Audit Trail)</h2>
+    <div class="role-header-banner">
+      <div>
+        <div class="role-name">Super Administrator</div>
+        <div style="font-size: 8pt; color: #64748b;">Permissions: Full Command Operations, Clinical Safety & HIPAA Audit Logs</div>
+      </div>
+      <span class="role-badge" style="background: #FEF3C7; color: #B45309;">Super Admin</span>
+    </div>
+
+    <div class="credentials-box">
+      <div class="cred-item"><strong>Email:</strong> admin@phonedetox.org</div>
+      <div class="cred-item"><strong>Password:</strong> Secret123!</div>
+      <div class="cred-item"><strong>Direct View:</strong> Admin Governance (`admin-portal`)</div>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title">Platform Command KPIs</div>
+      </div>
+      <p class="step-desc">
+        Review real-time metrics: Total Registered Users (7), Screeners Evaluated (3), Active Clinical Safety Escalations (1), and NGO Care Fund Balance (₹2,500).
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title">Manage the Clinical Risk Escalation Queue</div>
+      </div>
+      <p class="step-desc">
+        Review pending high-risk safety tickets (e.g. positive PHQ-9 self-harm screen). Verify automated 24/7 helpline SMS dispatch and assign the ticket to a clinical supervisor for immediate follow-up.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-title">Clinician Credentialing Verification Queue</div>
+      </div>
+      <p class="step-desc">
+        Review incoming applications from new psychologists, inspect their Medical Council / Rehabilitation Council of India (RCI) registration numbers, and click <strong>"Approve License"</strong>.
+      </p>
+    </div>
+
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">4</div>
+        <div class="step-title">Inspect Immutable HIPAA & Indian DPDP Audit Trail</div>
+      </div>
+      <p class="step-desc">
+        Review timestamped security logs capturing every user login, minor consent agreement, assessment submission, and encrypted video room handshake with source IP addresses.
+      </p>
+    </div>
+
+    <div class="section-tag" style="margin-top: 24px;">Bonus Workflow</div>
+    <h2 class="section-title">Care Fund & Section 80G Tax Exemption</h2>
+    <div class="step-card">
+      <div class="step-header">
+        <div class="step-num">★</div>
+        <div class="step-title">Sponsoring Underprivileged Children & Downloading 80G Certificate</div>
+      </div>
+      <p class="step-desc">
+        Click <strong>"Care Fund (80G)"</strong> in the top navigation. Select a donation tier (₹500, ₹1,500, or ₹5,000) to sponsor behavioral therapy sessions for children in need. Enter donor PAN number to generate an instant Section 80G Tax Deduction Certificate.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- DEMO CHEAT SHEET TABLE -->
+  <div>
+    <div class="section-tag">Summary Matrix</div>
+    <h2 class="section-title">Demo Cheat Sheet & Credentials Summary</h2>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Role Persona</th>
+          <th>Demo Email</th>
+          <th>Password</th>
+          <th>Portal Route</th>
+          <th>Primary Feature to Demonstrate</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Guest Visitor</strong></td>
+          <td><em>(None needed)</em></td>
+          <td><em>None</em></td>
+          <td>`Home`</td>
+          <td>5-slide hero carousel, free anonymous SAS-SV test, 24/7 crisis hotlines</td>
+        </tr>
+        <tr>
+          <td><strong>Adult Patient</strong></td>
+          <td>`adult@example.com`</td>
+          <td>`Secret123!`</td>
+          <td>`Adult CBT`</td>
+          <td>2-min urge surfer, focus timer, daily quota check-in, guided CBT workbooks</td>
+        </tr>
+        <tr>
+          <td><strong>Parent / Guardian</strong></td>
+          <td>`parent@example.com`</td>
+          <td>`Secret123!`</td>
+          <td>`Family Pacts`</td>
+          <td>Family screen contract, bedtime curfews, screen extension approvals, child pairing</td>
+        </tr>
+        <tr>
+          <td><strong>Child / Teen</strong></td>
+          <td>`aarav@example.com`</td>
+          <td>`Secret123!`</td>
+          <td>`Family Pacts`</td>
+          <td>Non-punitive screen allowance, homework extension request, NGO tree streak</td>
+        </tr>
+        <tr>
+          <td><strong>Psychologist</strong></td>
+          <td>`dr.sharma@phonedetox.org`</td>
+          <td>`Secret123!`</td>
+          <td>`Find Doctors`</td>
+          <td>Pre-session intake briefs, SOAP notes documentation, WebRTC video consultation</td>
+        </tr>
+        <tr>
+          <td><strong>Psychiatrist</strong></td>
+          <td>`dr.kapoor@phonedetox.org`</td>
+          <td>`Secret123!`</td>
+          <td>`Find Doctors`</td>
+          <td>Co-occurring mood triage (PHQ-9), sleep latency pharmacology & electronic prescriptions (e-Rx)</td>
+        </tr>
+        <tr>
+          <td><strong>Super Admin</strong></td>
+          <td>`admin@phonedetox.org`</td>
+          <td>`Secret123!`</td>
+          <td>`Admin Governance`</td>
+          <td>Clinical safety escalation queue, clinician credentialing, immutable HIPAA/DPDP audit logs</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top: 30px; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 20px;">
+      <p style="font-size: 8.5pt; color: #64748b; margin-bottom: 4px;">
+        <strong>PhoneDeAddict Digital Wellness & Behavioral Health Management Platform</strong>
+      </p>
+      <p style="font-size: 7.5pt; color: #94a3b8; margin: 0;">
+        Confidential Document &bull; Validated Assessment Instruments: SAS-SV, IAT-20, BSMAS, IGDS9-SF, PHQ-9, PSQI &bull; © 2026 All Rights Reserved
+      </p>
+    </div>
+  </div>
+
+</body>
+</html>

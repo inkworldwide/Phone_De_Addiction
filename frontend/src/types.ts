@@ -1,0 +1,293 @@
+export type UserCohort = 'Child' | 'Teen' | 'Adult' | 'Parent' | 'Clinician' | 'Staff';
+
+export interface UserSession {
+  token: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  cohort: UserCohort;
+  roles: string[];
+}
+
+export interface AssessmentMeta {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  clinicalStandard: string;
+  targetCohort: string;
+  estimatedMinutes: number;
+  isActive: boolean;
+  approvalStatus: string;
+  questionCount: number;
+}
+
+export interface AssessmentQuestion {
+  id: string;
+  questionCode: string;
+  promptText: string;
+  helpTooltip?: string;
+  responseType: string;
+  scaleMin: number;
+  scaleMax: number;
+  displayOrder: number;
+  categoryDimension?: string;
+  isCriticalSafetyTrigger: boolean;
+}
+
+export interface AssessmentResult {
+  resultId: string;
+  assessmentCode: string;
+  title: string;
+  totalScore: number;
+  maxScore: number;
+  severityGrade: string;
+  severityLabel: string;
+  subDomainScores: Record<string, number>;
+  clinicalInterpretation: string;
+  recommendedAction: string;
+  requiresImmediateReview: boolean;
+  crisisModalTriggered: boolean;
+  crisisHelplines: string[];
+}
+
+export interface CBTModule {
+  id: string;
+  moduleCode: string;
+  title: string;
+  description: string;
+  contentMarkdown: string;
+  exercisesJson: string;
+  order: number;
+  progress: number;
+}
+
+export interface Practitioner {
+  id: string;
+  name: string;
+  specialty: string;
+  licenseNumber?: string;
+  licenseAuthority?: string;
+  yearsOfExperience: number;
+  consultationFee: number;
+  currency: string;
+  languages: string[];
+  bio: string;
+  videoIntroUrl?: string;
+  availabilities: {
+    day: string;
+    startTime: string;
+    endTime: string;
+    slotDurationMinutes: number;
+  }[];
+}
+
+export interface Appointment {
+  id: string;
+  practitionerName: string;
+  practitionerSpecialty: string;
+  patientName: string;
+  scheduledStartUtc: string;
+  scheduledEndUtc: string;
+  durationMinutes: number;
+  status: string;
+  meetingUrl: string;
+}
+
+export interface LinkedChild {
+  linkId: string;
+  childId: string;
+  name: string;
+  age: number;
+  dailyQuotaMinutes: number;
+  bedtimeCurfew: string;
+  pactActive: boolean;
+  pendingRequests: {
+    id: string;
+    requestedMinutes: number;
+    reasonCategory: string;
+    justification: string;
+    createdAtUtc: string;
+  }[];
+  recentIncidents: {
+    id: string;
+    type: string;
+    intensityRating: number;
+    notes: string;
+    loggedAtUtc: string;
+  }[];
+}
+
+export type PaymentMethodType = 'UPI' | 'Card' | 'NetBanking' | 'Cash' | 'NGO Sponsored (Free)';
+export type AppointmentPaymentStatus = 'In Progress' | 'Completed' | 'Cancelled & Refunded' | 'Pending Payment';
+
+export interface PlatformVisibilitySettings {
+  // Payment Options Visibility
+  showCashPayment: boolean;
+  showUpiPayment: boolean;
+  showCardPayment: boolean;
+  showNetBankingPayment: boolean;
+  showNgoFreeService: boolean;
+
+  // NGO Tie-Up & Free Service Setup
+  ngoPartnerName: string;
+  ngoFundGrantTitle: string;
+  ngoVoucherPrefix: string;
+  ngoAutoApprove: boolean;
+
+  // Platform Modules & Navigation Visibility
+  showPatientRegistration: boolean;
+  showPaymentsDashboard: boolean;
+  showDoctorsDirectory: boolean;
+  showScreeners: boolean;
+  showAdultCbt: boolean;
+  showFamilyPacts: boolean;
+  showOfflineForest: boolean;
+  showCareFund: boolean;
+  showFreeSasPill: boolean;
+}
+
+export interface MedicalInvoice {
+  id: string;
+  invoiceNumber: string;
+  date: string;
+  appointmentId: string;
+  patientName: string;
+  patientId: string;
+  patientPhone: string;
+  patientEmail: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  doctorLicense: string;
+  consultationFee: number;
+  digitalAssessmentFee: number;
+  subTotal: number;
+  cgst: number;
+  sgst: number;
+  totalAmount: number;
+  paymentMethod: PaymentMethodType;
+  transactionReference: string;
+  cashCounterSlip?: string;
+  status: 'PAID' | 'REFUNDED' | 'PENDING';
+  refundReference?: string;
+  refundDate?: string;
+}
+
+export interface PrescriptionMedication {
+  name: string;
+  dosage: string;
+  frequency: string;
+  timing: string;
+  duration: string;
+  instructions: string;
+}
+
+export interface DigitalTherapeuticItem {
+  intervention: string;
+  schedule: string;
+  instructions: string;
+}
+
+export interface MedicalPrescription {
+  id: string;
+  rxNumber: string;
+  date: string;
+  appointmentId: string;
+  patientName: string;
+  patientId: string;
+  patientAge: number;
+  patientGender: string;
+  patientWeight?: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  doctorLicense: string;
+  doctorHospitalClinic: string;
+  clinicalDiagnosis: string;
+  medications: PrescriptionMedication[];
+  digitalTherapeutics: DigitalTherapeuticItem[];
+  generalAdvice: string[];
+  nextFollowUp: string;
+  digitalSignature: string;
+  signedAt: string;
+  qrCodeData?: string;
+}
+
+export interface ClinicalDischargeSummary {
+  id: string;
+  summaryNumber: string;
+  admissionDate: string;
+  dischargeDate: string;
+  appointmentId: string;
+  patientName: string;
+  patientId: string;
+  patientAge: number;
+  patientGender: string;
+  guardianName?: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  doctorLicense: string;
+  department: string;
+  clinicalStatus: 'Discharged - Goals Achieved' | 'Maintenance Therapy' | 'In Progress';
+  chiefComplaints: string[];
+  clinicalDiagnosis: {
+    primaryIcd: string;
+    primaryDescription: string;
+    secondaryIcd?: string;
+    secondaryDescription?: string;
+  };
+  psychometricProgress: {
+    testName: string;
+    baselineScore: number;
+    baselineSeverity: string;
+    dischargeScore: number;
+    dischargeSeverity: string;
+    maxScore: number;
+    percentImprovement: number;
+  };
+  telemetryProgress: {
+    baselineScreenHours: number;
+    dischargeScreenHours: number;
+    screenReductionPercent: number;
+    bedtimeLatencyBaselineMins: number;
+    bedtimeLatencyDischargeMins: number;
+  };
+  courseOfTreatment: string[];
+  medicationsAtDischarge: Array<{
+    name: string;
+    dosage: string;
+    duration: string;
+  }>;
+  conditionAtDischarge: string;
+  dischargeAdviceAndLifestyle: string[];
+  followUpPlan: string;
+  emergencyHelpline: string;
+  signedByDoctor: string;
+  signedByDirector: string;
+  signedAt: string;
+}
+
+export interface PaymentDashboardRecord {
+  id: string;
+  appointmentId: string;
+  patientName: string;
+  patientAge: number;
+  patientCohort: UserCohort;
+  patientPhone: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  scheduledTime: string;
+  durationMinutes: number;
+  consultationMode: 'Video Telehealth' | 'In-Clinic Physical';
+  amount: number;
+  paymentMethod: PaymentMethodType;
+  status: AppointmentPaymentStatus;
+  invoiceNumber: string;
+  transactionId: string;
+  refundReference?: string;
+  refundAmount?: number;
+  invoice: MedicalInvoice;
+  prescription?: MedicalPrescription;
+  dischargeSummary?: ClinicalDischargeSummary;
+}
+

@@ -1,0 +1,91 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Raleway:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+:root {
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background-color: #fbfcfc;
+  color: #202a30;
+  font-family: 'Poppins', sans-serif;
+}
+
+.font-raleway {
+  font-family: 'Raleway', sans-serif;
+}
+
+/* Medi-Plus Button Styles */
+.medi-btn {
+  font-family: 'Raleway', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-radius: 30px;
+  padding: 12px 28px;
+  transition: all 0.3s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.medi-btn-primary {
+  background-color: #186AAB;
+  color: #ffffff;
+}
+
+.medi-btn-primary:hover {
+  background-color: #2562B3;
+  box-shadow: 0 4px 14px rgba(24, 106, 171, 0.35);
+}
+
+.medi-btn-outline {
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  background-color: transparent;
+}
+
+.medi-btn-outline:hover {
+  background-color: #ffffff;
+  color: #186AAB;
+}
+
+.medi-btn-outline-dark {
+  border: 2px solid #186AAB;
+  color: #186AAB;
+  background-color: transparent;
+}
+
+.medi-btn-outline-dark:hover {
+  background-color: #186AAB;
+  color: #ffffff;
+}
+
+.medi-card {
+  background-color: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #eef2f6;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: all 0.3s ease;
+}
+
+.medi-card:hover {
+  box-shadow: 0 8px 24px rgba(24, 106, 171, 0.08);
+}
+
+.medi-section-tag {
+  color: #186AAB;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

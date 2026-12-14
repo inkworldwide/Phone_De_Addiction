@@ -1,0 +1,391 @@
+Specialized Diagnostic & Assessment Sub-Modules
+
+Detailed Sub-Module Specifications (2.6 – 2.9) for Phone & Digital De-Addiction Platform
+
+This document provides an exhaustive functional specification for the four specialized diagnostic sub-modules (Sub-Modules 2.6 through 2.9) that complete the platform's 9-test assessment engine. Each sub-module includes target cohort details, clinical standards, on-page UI layouts, item schemas, automated scoring, diagnostic triage, and report widgets.
+
+Sub-Module 2.6: Social Media Addiction Screener (BSMAS)
+
+A specialized diagnostic assessment evaluating compulsive social media engagement, fear of missing out (FOMO), and mood modification derived from platforms like Instagram, TikTok, Reddit, YouTube Shorts, and Snapchat.
+
+2.6.1 Target Demographic & Clinical Validation
+
+Target Audience: Teenagers (Ages 13–17), Young Adults (Ages 18–25), and Content Creators/Influencers.
+
+Clinical Standard: Bergen Social Media Addiction Scale (BSMAS) developed by Cecilie Schou Andreassen (6 core addiction dimensions: Salience, Mood Modification, Tolerance, Withdrawal, Conflict, Relapse).
+
+Assessment Duration: 2 to 3 minutes (6 items).
+
+Primary Purpose: Isolates social media dependence from general device usage to deploy platform-specific detox challenges and app limiters.
+
+2.6.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: BSMAS Assessment Interface• Platform Picker Grid: Initial interactive multi-select grid allowing users to check which platforms they use most (Instagram, TikTok, YouTube Shorts, Reddit, X/Twitter, Snapchat).• Single Card Flow: Dynamic step card presenting 1 item at a time with smooth micro-animations.• Response Controls: 5-point touch-friendly choice cards (1 = Very Rarely, 2 = Rarely, 3 = Sometimes, 4 = Often, 5 = Very Often).• Visual Progress: Top bar indicating step completion (e.g., 'Step 3 of 6').
+
+2.6.3 Questionnaire Items & Response Schema
+
+ID
+
+Question Text
+
+Response Scale
+
+BSMAS-01
+
+You spend a lot of time thinking about social media or planning to use social media.
+
+1 (Very Rarely) – 5 (Very Often)
+
+BSMAS-02
+
+You feel an urge to use social media more and more.
+
+1 (Very Rarely) – 5 (Very Often)
+
+BSMAS-03
+
+You use social media in order to forget about personal problems.
+
+1 (Very Rarely) – 5 (Very Often)
+
+BSMAS-04
+
+You have tried to cut down on the use of social media without success.
+
+1 (Very Rarely) – 5 (Very Often)
+
+BSMAS-05
+
+You become restless or troubled if you are prohibited from using social media.
+
+1 (Very Rarely) – 5 (Very Often)
+
+BSMAS-06
+
+You use social media so much that it has had a negative impact on your job or studies.
+
+1 (Very Rarely) – 5 (Very Often)
+
+2.6.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Score Range: 6 to 30 points.
+
+High-Risk Cut-off (Score ≥ 19): Indicates high risk of social media addiction. Automatically triggers enrollment in '7-Day Social Media Fast' and sets mandatory app timers.
+
+Moderate Risk (Score 13–18): Recommends feed-curation exercises and notification silencer protocols.
+
+Triage Action: High-risk users receive a CTA for CBT therapy focused on social comparison, body image, or online validation dependency.
+
+2.6.5 On-Page Result & Report Widget Specification
+
+Compulsion Index Gauge: Visual dial showing overall social media addiction severity.
+
+Platform Impact Breakdown: Bar charts estimating time and mental energy spent per selected platform.
+
+Detox Challenge CTA: One-click activation button for 'Social Media Fasting' with automated lock schedules.
+
+Sub-Module 2.7: Internet Gaming Disorder Screener (IGDS9-SF)
+
+Evaluates severe mobile gaming addiction, obsessive gameplay patterns, micro-transaction compulsions, and social isolation resulting from mobile games.
+
+2.7.1 Target Demographic & Clinical Validation
+
+Target Audience: Children (Ages 8–12), Adolescents (Ages 13–17), and Adult Gamers.
+
+Clinical Standard: DSM-5 aligned Internet Gaming Disorder Scale–Short Form (IGDS9-SF) developed by Pontes & Griffiths (9 criteria).
+
+Assessment Duration: 3 to 5 minutes (9 items).
+
+Primary Purpose: Identifies clinical gaming disorder traits to activate specialized gaming control profiles and adolescent behavioral coaching.
+
+2.7.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: IGDS9-SF Assessment Interface• Game Category Tagging: User selects primary game types (Battle Royale/FPS, MMORPG, Gacha/Casual, Strategy, Sports).• Gamer-Friendly Visual Theme: Dark-themed UI with clean typography and interactive slider controls.• 5-Point Rating Buttons: Scale ranging from 1 (Never) to 5 (Very Often).
+
+2.7.3 Questionnaire Items & Response Schema
+
+ID
+
+Gaming Assessment Item (DSM-5 Criterion)
+
+Response Scale
+
+IGDS-01
+
+Do you feel preoccupied with gaming activities (thinking about past or future gaming)?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-02
+
+Do you feel more irritable, anxious, or sad when gaming is taken away or not possible?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-03
+
+Do you feel the need to spend increasing amounts of time gaming to satisfy your urge?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-04
+
+Do you systematically fail when trying to control or reduce your gaming time?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-05
+
+Have you lost interest in former hobbies and other entertainment as a result of gaming?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-06
+
+Have you continued to game excessively despite knowing it was causing problems at home/school?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-07
+
+Have you deceived family members, therapists, or others regarding your gaming hours?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-08
+
+Do you use gaming to escape or relieve a negative mood (e.g., helplessness, guilt, anxiety)?
+
+1 (Never) – 5 (Very Often)
+
+IGDS-09
+
+Have you jeopardized or lost an important relationship, job, or academic chance due to gaming?
+
+1 (Never) – 5 (Very Often)
+
+2.7.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Clinical Threshold: Endorsing 5 or more items with a score of 4 (Often) or 5 (Very Often) indicates high risk of Internet Gaming Disorder.
+
+Parental Alert: For minor accounts, high-risk scores send an automated insight report to the parent dashboard.
+
+Triage Action: Routes to Child/Adolescent Gaming Addiction Counselor and triggers mandatory game app blocking during homework/bedtime hours.
+
+2.7.5 On-Page Result & Report Widget Specification
+
+DSM-5 Diagnostic Criteria Checklist: Visual report showing which of the 9 clinical criteria were met.
+
+Escapism vs. Hobby Score: Chart comparing healthy recreational gaming vs. compulsive mood-escaping gaming.
+
+Therapist Booking Widget: Pre-filtered match with certified Gaming Behavioral Specialists.
+
+Sub-Module 2.8: Screen-Induced Sleep Disturbance Screener (PSQI - Screen Variant)
+
+Quantifies sleep quality degradation, bedtime screen procrastination, late-night notification checking, and blue-light circadian rhythm disruption.
+
+2.8.1 Target Demographic & Clinical Validation
+
+Target Audience: All User Groups (Children, Adolescents, Adults).
+
+Clinical Standard: Adapted Pittsburgh Sleep Quality Index (PSQI) combined with Bedtime Media Procrastination Scale (BMPS).
+
+Assessment Duration: 3 to 4 minutes (8 items).
+
+Primary Purpose: Identifies screen-driven sleep latency and insomnia to prescribe sleep hygiene protocols and bedtime app curfews.
+
+2.8.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: Sleep Assessment Interface• Bedtime Selector Widgets: Time pickers for average bedtime, screen shutoff time, and actual sleep time.• Night Mode UI: Automatically displays in dark mode with warm orange tones to prevent eye strain.• Interactive Sleep Log Cards: Quick tap buttons for night-time wake frequency and phone checking.
+
+2.8.3 Questionnaire Items & Response Schema
+
+ID
+
+Sleep & Screen Metric Item
+
+Input / Rating Schema
+
+SLP-01
+
+What time do you usually put your phone away at night vs. what time do you actually fall asleep?
+
+Time Input Pair
+
+SLP-02
+
+How often do you stay on your phone longer than intended past your target bedtime?
+
+0 (Never) – 3 (3+ nights/week)
+
+SLP-03
+
+How often do you wake up during the night and check your phone notifications?
+
+0 (Never) – 3 (3+ nights/week)
+
+SLP-04
+
+How often do you wake up feeling unrefreshed, fatigued, or with dry eyes due to late-night screen use?
+
+0 (Never) – 3 (3+ nights/week)
+
+SLP-05
+
+Do you keep your phone within reach (under pillow or on nightstand) while sleeping?
+
+Yes / No / In Another Room
+
+SLP-06
+
+How often do you use video streaming or social media to help yourself fall asleep?
+
+0 (Never) – 3 (3+ nights/week)
+
+2.8.4 Automated Scoring Mechanics & Diagnostic Triage
+
+Sleep Deficit Index (0–18): Calculates hours of lost sleep specifically caused by device procrastination.
+
+Severe Sleep Impairment (Score ≥ 12): Automatically activates 'Hard Bedtime Lock' (phone screen locks 45 minutes before bedtime).
+
+Triage Action: Unlocks Sleep Hygiene Guided CBT Audio Pack and recommends Sleep Specialist consultation.
+
+2.8.5 On-Page Result & Report Widget Specification
+
+Sleep Latency & Screen Overlay Chart: Dual bar chart comparing target bedtime vs. actual shutoff vs. sleep onset.
+
+Melatonin Suppression Index: Visual risk meter showing late-night blue-light impact.
+
+Bedtime Lock Setup CTA: One-click widget to configure automatic night-time app restrictions.
+
+Sub-Module 2.9: Cognitive Distraction & Attention Deficit Screener (ASRS-v1.1 Screen Mod)
+
+Evaluates acquired short attention spans, digital brain fog, frequent task-switching, and underlying ADHD traits exacerbated by constant smartphone notifications.
+
+2.9.1 Target Demographic & Clinical Validation
+
+Target Audience: Working Professionals, University Students, Adults, and Adolescents.
+
+Clinical Standard: Adapted WHO Adult ADHD Self-Report Scale (ASRS-v1.1) focusing on digital distraction and executive dysfunction.
+
+Assessment Duration: 3 to 5 minutes (6 items).
+
+Primary Purpose: Differentiates simple digital habit distraction from underlying ADHD/executive dysfunction to guide treatment paths.
+
+2.9.2 On-Page UI Layout & User Experience
+
+■ ON-PAGE UI & INTERACTION SPECIFICATION: Cognitive Screener Interface• Focused Single-Column Layout: Clean interface with minimal visual clutter to accommodate users with low attention spans.• 5-Point Choice Buttons: Large touch targets (0 = Never, 1 = Rarely, 2 = Sometimes, 3 = Often, 4 = Very Often).• Immediate Feedback Micro-Interactions: Smooth progress transitions between items.
+
+2.9.3 Questionnaire Items & Response Schema
+
+ID
+
+Cognitive Assessment Item
+
+Frequency Rating
+
+COG-01
+
+How often do you have trouble wrapping up final details of a project once the challenging parts are done due to checking your phone?
+
+0 (Never) – 4 (Very Often)
+
+COG-02
+
+How often do you have difficulty getting things in order when you have to do a task requiring organization?
+
+0 (Never) – 4 (Very Often)
+
+COG-03
+
+How often do you switch back and forth between work/study and phone apps within a 10-minute window?
+
+0 (Never) – 4 (Very Often)
+
+COG-04
+
+How often do you feel restless or fidgety when forced to sit through a long movie or meeting without checking your phone?
+
+0 (Never) – 4 (Very Often)
+
+COG-05
+
+How often do you feel driven by a motor to constantly check notifications or switch apps?
+
+0 (Never) – 4 (Very Often)
+
+COG-06
+
+How often do you miss key details in conversations or lectures because your mind is wandering to your phone?
+
+0 (Never) – 4 (Very Often)
+
+2.9.4 Automated Scoring Mechanics & Diagnostic Triage
+
+ASRS Screener Threshold: Scoring 4 or more items at 'Often' or 'Very Often' indicates high likelihood of significant attention/executive dysfunction.
+
+Triage Action (High ADHD Risk): Prompts recommendation for ADHD-specialized Psychiatric Evaluation & Cognitive Behavioral Therapy.
+
+Triage Action (Digital Brain Fog): Enrolls user in 'Deep Work & Monotropism Focus Training' modules with built-in Pomodoro app blockers.
+
+2.9.5 On-Page Result & Report Widget Specification
+
+Attention & Focus Radar Chart: Visual breakdown of Working Memory, Task Continuation, Impulsivity, and Digital Distraction.
+
+Deep Work Readiness Meter: Calculates maximum continuous focus window (e.g., 'Current Focus Stamina: 12 minutes').
+
+Psychiatrist Match CTA: Direct booking widget pre-filtering ADHD and Cognitive Behavioral Therapy specialists.
+
+3. Additional Diagnostic Sub-Modules Functional Matrix
+
+Summary matrix mapping Sub-Modules 2.6 through 2.9, target cohorts, scoring scales, benchmarks, and triage actions:
+
+Sub-Module
+
+Target Cohort
+
+Scoring Scale
+
+Clinical Benchmark
+
+Automated Triage Action
+
+Sub-Module 2.6: BSMAS
+
+Teens, Young Adults & Influencers
+
+6 - 30 Score
+
+Cut-off: Score ≥ 19
+
+7-Day Social Media Fast & CBT for Validation Dependence
+
+Sub-Module 2.7: IGDS9-SF
+
+Kids, Teens & Gamers
+
+9 - 45 Score
+
+5+ criteria at level 4/5
+
+Child Gaming Coach Referral & Bedtime/Study Game Blocker
+
+Sub-Module 2.8: PSQI (Screen)
+
+All User Cohorts
+
+0 - 18 Sleep Deficit
+
+Score ≥ 12 (Severe)
+
+Hard Bedtime Lock & Sleep Hygiene Audio Pack
+
+Sub-Module 2.9: ASRS-v1.1
+
+Professionals & Students
+
+0 - 24 Focus Score
+
+4+ items at 'Often'
+
+ADHD Psychiatrist Evaluation & Deep Work Training
