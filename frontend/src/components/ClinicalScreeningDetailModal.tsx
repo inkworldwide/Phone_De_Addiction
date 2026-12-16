@@ -14,11 +14,15 @@ import {
   Sliders,
   Sparkles,
   Stethoscope,
-  Info
+  Info,
+  Download
 } from 'lucide-react';
+import { downloadScreeningReportPdf, printElementDocument } from '../utils/printDocument';
 
 export interface ScreeningReportData {
   id?: string;
+  consultationId?: string;
+  prescribedByDoctorName?: string;
   patientId?: string;
   patientName?: string;
   assessmentCode?: string;
@@ -38,6 +42,8 @@ export interface ScreeningReportData {
     selectedValue: number;
     textResponse?: string;
     questionText?: string;
+    dimension?: string;
+    scaleMax?: number;
   }>;
 }
 
@@ -111,7 +117,23 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
   const isHighRisk = percentage >= 60 || report.severity?.toLowerCase().includes('severe') || report.severity?.toLowerCase().includes('high');
 
   const testCode = report.assessmentCode || 'SAS_SV';
-  const normedItems = NORMED_QUESTIONS[testCode] || NORMED_QUESTIONS['SAS_SV'];
+  const hasRichResponses = Boolean(report.responses && report.responses.some(r => r.questionText));
+  const normedItems = hasRichResponses
+    ? (report.responses || []).map(r => ({
+        code: r.questionCode,
+        text: r.questionText || r.questionCode,
+        dimension: r.dimension || 'Clinical Domain',
+        scaleMax: r.scaleMax || 6
+      }))
+    : (NORMED_QUESTIONS[testCode] || (report.responses && report.responses.length > 0
+        ? report.responses.map(r => ({
+            code: r.questionCode,
+            text: r.questionText || `Clinical Assessment Item (${r.questionCode})`,
+            dimension: r.dimension || 'Symptom Rating',
+            scaleMax: r.scaleMax || 6
+          }))
+        : NORMED_QUESTIONS['SAS_SV'].map(item => ({ ...item, scaleMax: 6 }))
+      )).map(item => ({ scaleMax: 6, ...item }));
 
   // Map answers to questions
   const responsesMap: Record<string, number> = {};
@@ -142,13 +164,13 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div className="print-modal-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
       <div 
-        className="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+        className="print-modal-card bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="bg-[#09234B] text-white px-6 py-5 flex items-center justify-between border-b border-white/10 shrink-0">
+        <div className="bg-[#09234B] text-white px-6 py-5 flex items-center justify-between border-b border-white/10 shrink-0 print:hidden">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#1672B9] text-white flex items-center justify-center shadow-xs">
               <Activity className="w-5 h-5 text-white" />
@@ -171,12 +193,22 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
+              type="button"
+              onClick={() => printElementDocument('printable-screening-sheet', `Screening_${report.assessmentCode || 'Report'}`)}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition text-xs font-medium hidden sm:flex items-center gap-1.5 cursor-pointer"
               title="Print Clinical Intake Brief"
             >
               <Printer className="w-4 h-4" />
               <span>Print Brief</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadScreeningReportPdf(report)}
+              className="p-2 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white transition text-xs font-bold hidden sm:flex items-center gap-1.5 cursor-pointer"
+              title="Download Screening PDF"
+            >
+              <Download className="w-4 h-4" />
+              <span>PDF</span>
             </button>
             <button
               onClick={onClose}
@@ -188,7 +220,7 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="overflow-y-auto p-6 space-y-6 text-slate-800 text-xs">
+        <div id="printable-screening-sheet" className="print-modal-scroll overflow-y-auto p-6 space-y-6 text-slate-800 text-xs">
           
           {/* Patient Overview Strip */}
           <div className="bg-[#EAF3FC] border border-[#1672B9]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
@@ -203,6 +235,17 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
                 <p className="text-[11px] text-slate-600">
                   Evaluation Date: <strong className="text-slate-800">{report.date ? new Date(report.date).toLocaleString() : new Date().toLocaleString()}</strong>
                 </p>
+                {(report.consultationId || report.prescribedByDoctorName) && (
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    {report.consultationId && (
+                      <>Consultation: <strong className="font-mono text-[#1672B9]">{report.consultationId}</strong></>
+                    )}
+                    {report.consultationId && report.prescribedByDoctorName && <span> &bull; </span>}
+                    {report.prescribedByDoctorName && (
+                      <>Prescribed By: <strong className="text-slate-800">{report.prescribedByDoctorName}</strong></>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -305,13 +348,18 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
 
               <div className="divide-y divide-slate-100 bg-white">
                 {normedItems.map((item, idx) => {
-                  // If we have an actual response value for this item code, use it; otherwise approximate based on score
+                  const itemScaleMax = item.scaleMax || 6;
                   const actualVal = responsesMap[item.code];
                   const estimatedVal = actualVal !== undefined 
                     ? actualVal 
-                    : Math.max(1, Math.min(6, Math.round((score / maxScore) * 6)));
+                    : Math.max(1, Math.min(itemScaleMax, Math.round((score / maxScore) * itemScaleMax)));
                   
-                  const isSevereAnswer = estimatedVal >= 5;
+                  const isSevereAnswer = estimatedVal >= Math.max(3, Math.ceil(itemScaleMax * 0.75));
+                  const ratingLabel = itemScaleMax === 6
+                    ? (LIKERT_LABELS_6[estimatedVal] || 'Rated')
+                    : itemScaleMax === 5
+                    ? (estimatedVal >= 4 ? 'Often / Very Often' : estimatedVal === 3 ? 'Sometimes' : 'Rarely / Never')
+                    : (estimatedVal >= 2 ? 'Frequent / Severe' : estimatedVal === 1 ? 'Several Days' : 'Not at all');
 
                   return (
                     <div 
@@ -338,14 +386,14 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
                         <span className={`inline-flex items-center gap-1 font-mono font-black px-2.5 py-1 rounded-lg text-xs ${
                           isSevereAnswer 
                             ? 'bg-rose-100 text-rose-700 border border-rose-200' 
-                            : estimatedVal >= 3 
+                            : estimatedVal >= Math.ceil(itemScaleMax / 2)
                               ? 'bg-blue-50 text-[#1672B9] border border-blue-200'
                               : 'bg-slate-100 text-slate-600'
                         }`}>
-                          {estimatedVal} / 6
+                          {estimatedVal} / {itemScaleMax}
                         </span>
                         <span className="block text-[9px] font-medium text-slate-500">
-                          {LIKERT_LABELS_6[estimatedVal] || 'Agree'}
+                          {ratingLabel}
                         </span>
                       </div>
                     </div>
@@ -426,17 +474,27 @@ export const ClinicalScreeningDetailModal: React.FC<Props> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-between shrink-0 print:hidden">
           <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
             <HeartPulse className="w-3.5 h-3.5 text-[#1672B9]" />
             HIPAA &amp; India DPDP Act 2023 Compliant Medical Intake Record
           </span>
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition text-xs cursor-pointer"
-          >
-            Close Report
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadScreeningReportPdf(report)}
+              className="px-4 py-2 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold transition text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download PDF</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition text-xs cursor-pointer"
+            >
+              Close Report
+            </button>
+          </div>
         </div>
 
       </div>

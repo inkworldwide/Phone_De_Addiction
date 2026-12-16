@@ -18,25 +18,28 @@ import {
   HeartHandshake
 } from 'lucide-react';
 import { MedicalInvoice } from '../types';
+import { downloadInvoicePdf, printElementDocument } from '../utils/printDocument';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   invoice: MedicalInvoice | null;
+  consultationId?: string;
+  onProceedToScreenings?: () => void;
 }
 
-export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice }) => {
+export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice, consultationId, onProceedToScreenings }) => {
   if (!isOpen || !invoice) return null;
 
   const handlePrint = () => {
-    window.print();
+    printElementDocument('printable-invoice-sheet', `Invoice_${invoice.invoiceNumber}`);
   };
 
   const isRefunded = invoice.status === 'REFUNDED';
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 print:p-0 print:bg-white print:static">
-      <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none">
+    <div className="print-modal-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 print:p-0 print:bg-white print:static">
+      <div className="print-modal-card relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none">
         
         {/* Action Header - Hidden during print */}
         <div className="bg-[#186AAB] text-white px-6 py-4 flex items-center justify-between print:hidden">
@@ -65,7 +68,7 @@ export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice 
         </div>
 
         {/* Invoice Printable Sheet */}
-        <div className="p-6 sm:p-10 space-y-6 text-slate-800 text-xs sm:text-sm print:p-4">
+        <div id="printable-invoice-sheet" className="p-6 sm:p-10 space-y-6 text-slate-800 text-xs sm:text-sm print:p-4">
           
           {/* Clinic Brand Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 pb-6">
@@ -291,20 +294,50 @@ export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice 
         </div>
 
         {/* Modal Bottom Print Button for convenience */}
-        <div className="bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex justify-end gap-3 print:hidden">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-          >
-            Close
-          </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 px-5 py-2 bg-[#186AAB] hover:bg-[#14578c] text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print / Save as PDF</span>
-          </button>
+        <div className="bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          {consultationId ? (
+            <div className="text-xs text-slate-600">
+              Consultation Registered &amp; Paid: <strong className="font-mono text-[#1672B9]">{consultationId}</strong>
+              <span className="block text-[10px] text-slate-400">Your consultant doctor can now prescribe screening tests for this consultation.</span>
+            </div>
+          ) : <div />}
+
+          <div className="flex items-center gap-2.5 ml-auto">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadInvoicePdf(invoice)}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#186AAB]" />
+              <span>Download PDF</span>
+            </button>
+            {onProceedToScreenings && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onProceedToScreenings();
+                }}
+                className="flex items-center gap-2 px-4 py-2 bg-[#186AAB] hover:bg-[#14578c] text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>View Prescribed Screeners &rarr;</span>
+              </button>
+            )}
+          </div>
         </div>
 
       </div>

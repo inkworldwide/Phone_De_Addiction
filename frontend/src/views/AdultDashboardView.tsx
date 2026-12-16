@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
-import { UserSession, CBTModule, Appointment } from '../types';
-import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight } from 'lucide-react';
+import { getPatientConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
+import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription } from '../types';
+import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download } from 'lucide-react';
+import { PrescriptionModal } from '../components/PrescriptionModal';
+import { downloadPrescriptionPdf } from '../utils/printDocument';
 
 interface Props {
   session: UserSession;
@@ -26,6 +29,11 @@ export const AdultDashboardView: React.FC<Props> = ({
   const [cbtReflection, setCbtReflection] = useState('');
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [assessmentsHistory, setAssessmentsHistory] = useState<any[]>([]);
+  const [consultations, setConsultations] = useState<ClinicalConsultationRecord[]>(() =>
+    getPatientConsultations(session)
+  );
+  const [activeRx, setActiveRx] = useState<MedicalPrescription | null>(null);
+  const [rxModalOpen, setRxModalOpen] = useState(false);
 
   // Daily Check-In Form State
   const [totalMins, setTotalMins] = useState(85);
@@ -37,7 +45,12 @@ export const AdultDashboardView: React.FC<Props> = ({
 
   useEffect(() => {
     loadDashboardData();
-  }, []);
+    setConsultations(getPatientConsultations(session));
+    const unsub = subscribeWorkflowStore(() => {
+      setConsultations(getPatientConsultations(session));
+    });
+    return unsub;
+  }, [session?.userId, session?.email]);
 
   const loadDashboardData = async () => {
     try {
@@ -199,8 +212,143 @@ export const AdultDashboardView: React.FC<Props> = ({
 
       {/* Main Two-Column Workflow */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column (2 Cols): CBT Modules & Tele-Consultations */}
+        {/* Left Column (2 Cols): Consultations & Prescribed Screeners + CBT Modules + Tele-Consultations */}
         <div className="lg:col-span-2 space-y-8">
+          {/* Doctor-Prescribed Screenings & E-Prescriptions */}
+          {consultations.length > 0 && (
+            <div className="rounded-3xl bg-white p-6 sm:p-8 border border-[#1672B9]/25 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center">
+                    <ClipboardList className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#202A30] uppercase tracking-wide">
+                      My Paid Consultations &amp; Prescribed Screenings
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Track your Consultation ID, consultant doctor, prescribed screening tests, and issued E-Prescriptions
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => onStartAssessment()}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-xs cursor-pointer transition"
+                >
+                  Open Screeners Portal &rarr;
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {consultations.map(cons => (
+                  <div key={cons.id} className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#09234B] text-white text-[11px]">
+                            {cons.consultationId}
+                          </span>
+                          <strong className="text-slate-900">{cons.doctorName}</strong>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                              cons.prescription || cons.workflowStatus === 'Medicine Prescribed' || cons.workflowStatus === 'Discharged'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : cons.workflowStatus === 'Screenings Completed'
+                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                : 'bg-sky-50 text-sky-800 border-sky-200'
+                            }`}
+                          >
+                            {cons.paymentStatus} &bull;{' '}
+                            {cons.prescription || cons.workflowStatus === 'Medicine Prescribed'
+                              ? 'Appointment Completed (Rx Issued)'
+                              : cons.workflowStatus}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Schedule: <strong>{cons.appointmentTime}</strong> &bull; {cons.consultationMode}
+                        </p>
+                      </div>
+                      {cons.prescription && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            onClick={() => {
+                              setActiveRx(cons.prescription || null);
+                              setRxModalOpen(true);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-[#09234B] hover:bg-[#123972] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pill className="w-3 h-3 text-[#E5B54A]" />
+                            <span>View &amp; Print Rx</span>
+                          </button>
+                          <button
+                            onClick={() => cons.prescription && downloadPrescriptionPdf(cons.prescription)}
+                            className="px-3 py-1 rounded-lg bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Download PDF</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {cons.prescribedScreenings.length === 0 ? (
+                      <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px]">
+                        Waiting for <strong>{cons.doctorName}</strong> to prescribe your screening tests for this consultation.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {cons.prescribedScreenings.map(scr => (
+                          <div key={scr.id} className="rounded-xl bg-white border border-slate-200 p-3 flex items-center justify-between gap-2">
+                            <div>
+                              <strong className="text-slate-900 block">{scr.assessmentTitle}</strong>
+                              <span className="text-[10px] text-slate-500">
+                                Prescribed by {scr.prescribedByDoctorName}
+                              </span>
+                            </div>
+                            {scr.status === 'Completed' ? (
+                              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold text-[11px] shrink-0">
+                                {scr.totalScore}/{scr.maxScore}
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => onStartAssessment(scr.assessmentCode)}
+                                className="px-3 py-1.5 rounded-lg bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] cursor-pointer shrink-0"
+                              >
+                                Attempt &rarr;
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {cons.prescription && (
+                      <div className="rounded-xl bg-[#EAF3FC]/70 border border-[#1672B9]/25 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[#09234B] text-[11px]">
+                            Prescribed Medicines ({cons.prescription.rxNumber}) &bull; {cons.prescription.clinicalDiagnosis}
+                          </strong>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {cons.prescription.medications.map((med, mIdx) => (
+                            <div key={`${cons.id}-dash-med-${mIdx}`} className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                              <div className="font-bold text-[#09234B]">
+                                {med.name} <span className="text-[#1672B9] font-mono">({med.dosage})</span>
+                              </div>
+                              <div className="text-[10px] text-slate-600">
+                                {med.frequency} &bull; {med.duration}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Guided CBT Workbooks */}
           <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6">
             <div className="flex items-center justify-between">
@@ -434,6 +582,13 @@ export const AdultDashboardView: React.FC<Props> = ({
         </div>
       </div>
       </div>
+
+      <PrescriptionModal
+        isOpen={rxModalOpen}
+        onClose={() => setRxModalOpen(false)}
+        prescription={activeRx}
+        canEdit={false}
+      />
     </div>
   );
 };

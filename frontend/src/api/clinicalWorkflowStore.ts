@@ -1,0 +1,652 @@
+import {
+  AssessmentResult,
+  ClinicalConsultationRecord,
+  ConsultationWorkflowStatus,
+  MedicalInvoice,
+  MedicalPrescription,
+  PrescribedScreeningItem,
+  PrescribedScreeningRating,
+  UserSession
+} from '../types';
+
+const STORAGE_KEY = 'phonedetox_clinical_consultations_v1';
+const CHANGE_EVENT = 'phonedetox-clinical-workflow-changed';
+
+const SEEDED_CONSULTATIONS: ClinicalConsultationRecord[] = [
+  {
+    id: 'cons-aditya-881',
+    consultationId: 'CONS-2026-881',
+    appointmentId: 'APPT-2026-881',
+    patientUserId: 'seed-adult-aditya',
+    patientName: 'Aditya Verma',
+    patientId: 'PAT-48201',
+    patientEmail: 'adult@example.com',
+    patientPhone: '+91 98765 43210',
+    patientAge: 24,
+    patientGender: 'Male',
+    cohort: 'Adult',
+    chiefComplaint:
+      'Compulsive night screen latency, checking social feeds until 3:00 AM, morning brain fog, unable to focus at workplace.',
+    intakeDate: '12 Nov 2026',
+    appointmentTime: 'Today, 06:00 PM IST',
+    consultationMode: 'Video Telehealth',
+    doctorName: 'Dr. Ananya Sharma',
+    doctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
+    doctorLicense: 'RCI-ND-2024-884',
+    feePaid: 1500,
+    paymentMethod: 'UPI',
+    paymentStatus: 'PAID',
+    invoiceNumber: 'INV-2026-4821',
+    transactionReference: 'UPI-2026-88142',
+    paidAt: '2026-11-28T10:30:00Z',
+    workflowStatus: 'Medicine Prescribed',
+    triageStatus: 'Severe Clinical Risk',
+    prescribedScreenings: [
+      {
+        id: 'scr-aditya-sassv',
+        consultationId: 'CONS-2026-881',
+        assessmentCode: 'SAS_SV',
+        assessmentTitle: 'Smartphone Addiction Scale (SAS-SV)',
+        prescribedByDoctorName: 'Dr. Ananya Sharma',
+        prescribedByDoctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
+        prescribedAt: '2026-11-28T10:45:00Z',
+        clinicalNotes: 'Baseline smartphone dependency and nocturnal withdrawal index.',
+        status: 'Completed',
+        completedAt: '2026-11-28T11:10:00Z',
+        totalScore: 50,
+        maxScore: 60,
+        severityGrade: 'Severe',
+        severityLabel: 'Severe Risk (83% Severity)',
+        clinicalInterpretation:
+          'Patient exhibits acute impulse control dysregulation with night unlocks every 12 mins and severe blue-light circadian phase delay.',
+        recommendedAction:
+          'Prescribe sleep phase reset protocol (Melatonin 3mg), CBT bedtime urge surfing, and 10 PM living-room phone dock curfew.',
+        ratings: [
+          { questionCode: 'SAS-01', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-02', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-03', selectedValue: 4, scaleMax: 6 },
+          { questionCode: 'SAS-04', selectedValue: 6, scaleMax: 6 },
+          { questionCode: 'SAS-05', selectedValue: 6, scaleMax: 6 },
+          { questionCode: 'SAS-06', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-07', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-08', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-09', selectedValue: 6, scaleMax: 6 },
+          { questionCode: 'SAS-10', selectedValue: 4, scaleMax: 6 }
+        ]
+      }
+    ],
+    soapNote: {
+      subjective:
+        'Patient reports waking up at 2 AM to check social video feeds. Reports severe restlessness and palpitations when phone is placed in another room.',
+      objective:
+        'Screen telemetry logs 8.4 hrs/day. SAS-SV score 50/60 (Severe Clinical Risk). Bedtime screen unlocks: 42 events between 11 PM and 3 AM.',
+      assessment:
+        'ICD-10 F63.89 Compulsive Smartphone Dependency & G47.20 Delayed Sleep Phase Syndrome secondary to nocturnal blue-light exposure.',
+      plan:
+        '1. Prescribe Melatonin 3mg at 09:15 PM + L-Theanine 200mg.\n2. Enforce physical living-room phone dock at 10 PM.\n3. Complete CBT Urge Surfing Module 2.\n4. Follow-up video consultation in 14 days.',
+      isSigned: false
+    },
+    prescription: {
+      id: 'rx-aditya',
+      rxNumber: 'RX-2026-8841',
+      date: '28 Nov 2026',
+      appointmentId: 'CONS-2026-881',
+      patientName: 'Aditya Verma',
+      patientId: 'PAT-48201',
+      patientAge: 24,
+      patientGender: 'Male',
+      doctorName: 'Dr. Ananya Sharma',
+      doctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
+      doctorLicense: 'RCI-ND-2024-884',
+      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Tele-Suite',
+      clinicalDiagnosis: 'ICD-10 F63.89 Compulsive Smartphone Dependency; G47.20 Circadian Sleep Phase Delay',
+      medications: [
+        {
+          name: 'Melatonin 3mg (Delayed Release)',
+          dosage: '1 Tablet',
+          frequency: 'Once daily at night',
+          timing: 'Take 45 mins before scheduled phone curfew (09:15 PM)',
+          duration: '21 Days',
+          instructions: 'Non-habit-forming circadian alignment. Zero screen exposure after ingestion.'
+        },
+        {
+          name: 'L-Theanine 200mg + Glycine 500mg',
+          dosage: '1 Capsule',
+          frequency: 'Once daily in evening',
+          timing: 'With warm water at 08:30 PM',
+          duration: '30 Days',
+          instructions: 'Blunts dopamine-withdrawal restlessness and evening screen cravings.'
+        }
+      ],
+      digitalTherapeutics: [
+        {
+          intervention: 'Hardware Screen Curfew & Charging Station',
+          schedule: '10:00 PM to 07:00 AM daily',
+          instructions: 'Phone physically stationed in living room dock. Bedrooms are strictly 100% screen-free.'
+        },
+        {
+          intervention: '2-Minute Urge Surfing Meditation Drill',
+          schedule: 'PRN (As needed when craving arises)',
+          instructions: 'Practice 120 seconds of diaphragmatic box breathing before unlocking smartphone.'
+        }
+      ],
+      generalAdvice: [
+        'Enable Monochromatic (Grayscale) color mode on smartphone settings to neutralize high-contrast dopamine loops.',
+        'Disable algorithmic notifications across social, shopping, and short-video applications.',
+        'Log daily screen quota inside PhoneDeAddict adult recovery workbook.'
+      ],
+      nextFollowUp: '14 Days from date of consultation',
+      digitalSignature: 'SIG_RCI-ND-2024-884_CONS-2026-881',
+      signedAt: '2026-11-28T11:30:00Z'
+    }
+  },
+  {
+    id: 'cons-aarav-879',
+    consultationId: 'CONS-2026-879',
+    appointmentId: 'APPT-2026-879',
+    patientUserId: 'seed-parent-sunita',
+    patientName: 'Sunita Mehra (Aarav, 14)',
+    patientId: 'PAT-48199',
+    patientEmail: 'parent@example.com',
+    patientPhone: '+91 98112 34567',
+    patientAge: 14,
+    patientGender: 'Male Minor',
+    cohort: 'Child',
+    guardianName: 'Sunita Mehra (Mother)',
+    chiefComplaint:
+      'Parent reports teenager has extreme tantrums when phone is taken, 6.5 hours of gaming/short videos, school assignments unfinished.',
+    intakeDate: '15 Nov 2026',
+    appointmentTime: 'Today, 04:30 PM IST',
+    consultationMode: 'Video Telehealth',
+    doctorName: 'Dr. Rajesh Kapoor',
+    doctorSpecialty: 'Child & Adolescent Psychiatrist',
+    doctorLicense: 'MCI-DL-2018-9921',
+    feePaid: 2000,
+    paymentMethod: 'Card',
+    paymentStatus: 'PAID',
+    invoiceNumber: 'INV-2026-4820',
+    transactionReference: 'CARD-2026-87910',
+    paidAt: '2026-11-28T09:15:00Z',
+    workflowStatus: 'Screenings Completed',
+    triageStatus: 'Severe Clinical Risk',
+    prescribedScreenings: [
+      {
+        id: 'scr-aarav-sassv',
+        consultationId: 'CONS-2026-879',
+        assessmentCode: 'SAS_SV',
+        assessmentTitle: 'Smartphone Addiction Scale (SAS-SV)',
+        prescribedByDoctorName: 'Dr. Rajesh Kapoor',
+        prescribedByDoctorSpecialty: 'Child & Adolescent Psychiatrist',
+        prescribedAt: '2026-11-28T09:30:00Z',
+        clinicalNotes: 'Adolescent screen dependence and parent-child conflict evaluation.',
+        status: 'Completed',
+        completedAt: '2026-11-28T10:05:00Z',
+        totalScore: 48,
+        maxScore: 60,
+        severityGrade: 'Severe',
+        severityLabel: 'High Risk (80% Severity)',
+        clinicalInterpretation:
+          'Adolescent exhibits marked gaming escapism, oppositional defiance during device confiscation, and severe sleep deprivation.',
+        recommendedAction:
+          'Parent-teen structured digital contract, bedtime device escrow, and replacement with physical sports activity.',
+        ratings: [
+          { questionCode: 'SAS-01', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-02', selectedValue: 6, scaleMax: 6 },
+          { questionCode: 'SAS-03', selectedValue: 4, scaleMax: 6 },
+          { questionCode: 'SAS-04', selectedValue: 6, scaleMax: 6 },
+          { questionCode: 'SAS-05', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-06', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-07', selectedValue: 4, scaleMax: 6 },
+          { questionCode: 'SAS-08', selectedValue: 4, scaleMax: 6 },
+          { questionCode: 'SAS-09', selectedValue: 5, scaleMax: 6 },
+          { questionCode: 'SAS-10', selectedValue: 5, scaleMax: 6 }
+        ]
+      }
+    ],
+    soapNote: {
+      subjective:
+        'Mother reports Aarav locks room to play multiplayer games until 2 AM. When Wi-Fi turned off, becomes argumentative and refuses breakfast.',
+      objective:
+        'Adolescent SAS-SV score 48/60. Gaming telemetry shows 40 hours weekly on mobile gaming. BMI borderline low due to skipped meals.',
+      assessment:
+        'ICD-10 F63.89 Adolescent Screen Impulse Disorder & Z62.820 Parent-child conflict over digital media usage.',
+      plan:
+        '1. Establish Parent-Teen Digital Pacts contract (1.5 hours max leisure screen time conditional on homework completion).\n2. Magnesium L-Threonate for evening neuro-calming.\n3. Review in 10 days.',
+      isSigned: false
+    },
+    prescription: {
+      id: 'rx-aarav',
+      rxNumber: 'RX-2026-8790',
+      date: '28 Nov 2026',
+      appointmentId: 'CONS-2026-879',
+      patientName: 'Aarav Mehra (Minor, 14)',
+      patientId: 'PAT-48199',
+      patientAge: 14,
+      patientGender: 'Male',
+      doctorName: 'Dr. Rajesh Kapoor',
+      doctorSpecialty: 'Child & Adolescent Psychiatrist',
+      doctorLicense: 'MCI-DL-2018-9921',
+      doctorHospitalClinic: 'PhoneDeAddict Adolescent Behavioral Unit',
+      clinicalDiagnosis: 'ICD-10 F63.89 Adolescent Screen Impulse Disorder; Z62.820 Parent-Child Media Conflict',
+      medications: [
+        {
+          name: 'Magnesium L-Threonate 144mg',
+          dosage: '1 Capsule',
+          frequency: 'Once daily at bedtime',
+          timing: 'After dinner (08:30 PM)',
+          duration: '30 Days',
+          instructions: 'Non-habit-forming nutritional neurological support. Improves deep sleep continuity.'
+        }
+      ],
+      digitalTherapeutics: [
+        {
+          intervention: 'Dyadic Family Media Escrow',
+          schedule: '09:00 PM to 07:00 AM daily',
+          instructions: 'All family phones handed over to mother in living room charging station.'
+        }
+      ],
+      generalAdvice: [
+        'Enforce 100% phone-free family dinner table every evening.',
+        'Engage minor in minimum 45 minutes of outdoor physical sports daily.'
+      ],
+      nextFollowUp: '10 Days with parent attendance',
+      digitalSignature: 'SIG_MCI-DL-2018-9921_CONS-2026-879',
+      signedAt: '2026-11-28T10:15:00Z'
+    }
+  },
+  {
+    id: 'cons-vikram-865',
+    consultationId: 'CONS-2026-865',
+    appointmentId: 'APPT-2026-865',
+    patientName: 'Vikram Malhotra',
+    patientId: 'PAT-47920',
+    patientEmail: 'vikram.m@example.com',
+    patientPhone: '+91 99887 76655',
+    patientAge: 31,
+    patientGender: 'Male',
+    cohort: 'Adult',
+    chiefComplaint:
+      'Completed 4-week intensive digital detox therapy. Initial screen time of 7.8 hrs/day now down to 2.1 hrs/day. Requests official clinical discharge summary.',
+    intakeDate: '28 Oct 2026',
+    appointmentTime: '26 Nov 2026, 03:00 PM IST',
+    consultationMode: 'In-Clinic Physical',
+    doctorName: 'Dr. Priya Sharma',
+    doctorSpecialty: 'Behavioral Addiction Coach',
+    doctorLicense: 'BAC-IN-2022-771',
+    feePaid: 1500,
+    paymentMethod: 'Cash',
+    paymentStatus: 'PAID',
+    invoiceNumber: 'INV-2026-4792',
+    transactionReference: 'CSH-2026-86501',
+    paidAt: '2026-11-26T09:30:00Z',
+    workflowStatus: 'Discharged',
+    triageStatus: 'Discharged',
+    prescribedScreenings: [
+      {
+        id: 'scr-vikram-sassv',
+        consultationId: 'CONS-2026-865',
+        assessmentCode: 'SAS_SV',
+        assessmentTitle: 'Smartphone Addiction Scale (SAS-SV)',
+        prescribedByDoctorName: 'Dr. Priya Sharma',
+        prescribedByDoctorSpecialty: 'Behavioral Addiction Coach',
+        prescribedAt: '2026-11-26T09:40:00Z',
+        status: 'Completed',
+        completedAt: '2026-11-26T10:00:00Z',
+        totalScore: 21,
+        maxScore: 60,
+        severityGrade: 'Mild',
+        severityLabel: 'Sub-Clinical / Controlled (35% Severity)',
+        clinicalInterpretation:
+          'Patient has successfully stabilized impulse control. Screen reduction of 73% maintained for 21 consecutive days. Sleep latency normalized to 15 mins.',
+        recommendedAction: 'Discharge from active therapy. Transition to self-directed maintenance protocol.',
+        ratings: [
+          { questionCode: 'SAS-01', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-02', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-03', selectedValue: 1, scaleMax: 6 },
+          { questionCode: 'SAS-04', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-05', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-06', selectedValue: 3, scaleMax: 6 },
+          { questionCode: 'SAS-07', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-08', selectedValue: 2, scaleMax: 6 },
+          { questionCode: 'SAS-09', selectedValue: 3, scaleMax: 6 },
+          { questionCode: 'SAS-10', selectedValue: 2, scaleMax: 6 }
+        ]
+      }
+    ],
+    soapNote: {
+      subjective:
+        'Patient reports feeling rested, morning energy restored, reading physical books in bed, zero urge to check notifications during night.',
+      objective:
+        'Telemetry confirms average screen time: 2.1 hrs/day (-73% reduction). SAS-SV discharge score: 21/60 (Sub-clinical threshold).',
+      assessment: 'Full clinical remission of compulsive smartphone dependency. Circadian sleep rhythm successfully restructured.',
+      plan: '1. Issue Official Clinical Discharge Summary.\n2. Taper off Melatonin over next 14 days.\n3. Monthly self-administered SAS-SV screening.',
+      isSigned: true
+    },
+    prescription: {
+      id: 'rx-vikram',
+      rxNumber: 'RX-2026-4792',
+      date: '26 Nov 2026',
+      appointmentId: 'CONS-2026-865',
+      patientName: 'Vikram Malhotra',
+      patientId: 'PAT-47920',
+      patientAge: 31,
+      patientGender: 'Male',
+      doctorName: 'Dr. Priya Sharma',
+      doctorSpecialty: 'Behavioral Addiction Coach',
+      doctorLicense: 'BAC-IN-2022-771',
+      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Tele-Suite',
+      clinicalDiagnosis: 'ICD-10 F63.89 Screen Impulse Control Remission (Full Recovery)',
+      medications: [
+        {
+          name: 'Melatonin 3mg (Tapering Schedule)',
+          dosage: '0.5 Tablet (1.5mg)',
+          frequency: 'Alternate nights for 10 days',
+          timing: '09:30 PM',
+          duration: '10 Days',
+          instructions: 'Gradual tapering off as natural melatonin production is fully re-established.'
+        }
+      ],
+      digitalTherapeutics: [
+        {
+          intervention: 'Offline Forest Gamification Maintenance',
+          schedule: 'Daily logging',
+          instructions: 'Maintain 120-minute daily screen quota to nourish virtual forest.'
+        }
+      ],
+      generalAdvice: ['Continue docking phone in living room charging cradle permanently.'],
+      nextFollowUp: 'As needed or 60-day maintenance check-in',
+      digitalSignature: 'SIG_BAC-IN-2022-771_DISCHARGE',
+      signedAt: '2026-11-26T15:30:00Z'
+    }
+  }
+];
+
+function notifyChange() {
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+}
+
+export function subscribeWorkflowStore(callback: () => void): () => void {
+  const handler = () => callback();
+  window.addEventListener(CHANGE_EVENT, handler);
+  window.addEventListener('storage', handler);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, handler);
+    window.removeEventListener('storage', handler);
+  };
+}
+
+export function getAllConsultations(): ClinicalConsultationRecord[] {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(SEEDED_CONSULTATIONS));
+    return SEEDED_CONSULTATIONS;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEEDED_CONSULTATIONS;
+  } catch {
+    return SEEDED_CONSULTATIONS;
+  }
+}
+
+export function saveAllConsultations(records: ClinicalConsultationRecord[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  notifyChange();
+}
+
+export function getPatientConsultations(session: UserSession | null): ClinicalConsultationRecord[] {
+  if (!session) return [];
+  const all = getAllConsultations();
+  const emailLower = session.email?.toLowerCase();
+  const nameLower = session.displayName?.toLowerCase();
+
+  return all.filter(
+    (c) =>
+      (c.patientUserId && c.patientUserId === session.userId) ||
+      (emailLower && c.patientEmail?.toLowerCase() === emailLower) ||
+      (nameLower && c.patientName?.toLowerCase() === nameLower)
+  );
+}
+
+export function createPaidConsultation(params: {
+  session: UserSession | null;
+  invoice: MedicalInvoice;
+  selectedSlot?: string;
+  consultationMode?: 'Video Telehealth' | 'In-Clinic Physical';
+  chiefComplaint?: string;
+}): ClinicalConsultationRecord {
+  const all = getAllConsultations();
+  const shortNum = Math.floor(1000 + Math.random() * 9000);
+  const consultationId = `CONS-2026-${shortNum}`;
+  const patientName = params.invoice.patientName || params.session?.displayName || 'Registered Patient';
+  const patientEmail = params.invoice.patientEmail || params.session?.email || 'patient@phonedetox.org';
+  const cohortRaw = params.session?.cohort;
+  const cohort: 'Adult' | 'Child' | 'Teen' | 'Parent' =
+    cohortRaw === 'Parent' || cohortRaw === 'Child' || cohortRaw === 'Teen' ? cohortRaw : 'Adult';
+
+  const newRecord: ClinicalConsultationRecord = {
+    id: `cons-${Date.now()}`,
+    consultationId,
+    appointmentId: params.invoice.appointmentId || `APPT-2026-${shortNum}`,
+    patientUserId: params.session?.userId,
+    patientName,
+    patientId: params.invoice.patientId || (params.session?.userId ? `PAT-${params.session.userId.slice(0, 5).toUpperCase()}` : `PAT-${shortNum}`),
+    patientEmail,
+    patientPhone: params.invoice.patientPhone || '+91 98765 43210',
+    patientAge: cohort === 'Child' ? 12 : cohort === 'Teen' ? 16 : 26,
+    patientGender: 'Other',
+    cohort,
+    chiefComplaint:
+      params.chiefComplaint ||
+      `Registered & paid consultation with ${params.invoice.doctorName}. Awaiting prescribed screening evaluations before medication/CBT plan.`,
+    intakeDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+    appointmentTime: params.selectedSlot || 'Today, Next Available Slot',
+    consultationMode: params.consultationMode || 'Video Telehealth',
+    doctorName: params.invoice.doctorName,
+    doctorSpecialty: params.invoice.doctorSpecialty,
+    doctorLicense: params.invoice.doctorLicense || 'RCI-ND-2024-884',
+    feePaid: params.invoice.totalAmount,
+    paymentMethod: params.invoice.paymentMethod,
+    paymentStatus: 'PAID',
+    invoiceNumber: params.invoice.invoiceNumber,
+    transactionReference: params.invoice.transactionReference,
+    paidAt: new Date().toISOString(),
+    invoice: params.invoice,
+    workflowStatus: 'Registered & Paid',
+    triageStatus: 'Awaiting Screener',
+    prescribedScreenings: [],
+    soapNote: {
+      subjective: `Patient registered and completed payment (${params.invoice.paymentMethod}) for ${params.invoice.doctorName}.`,
+      objective: 'Awaiting doctor-prescribed psychometric screening scores & item ratings.',
+      assessment: 'Pending screening evaluation.',
+      plan: '1. Doctor prescribes relevant screening tests.\n2. Patient completes prescribed screeners.\n3. Doctor reviews ratings & issues treatment/medication Rx.',
+      isSigned: false
+    }
+  };
+
+  saveAllConsultations([newRecord, ...all]);
+  return newRecord;
+}
+
+export function prescribeScreeningsForConsultation(params: {
+  consultationId: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  tests: Array<{ code: string; title: string }>;
+  clinicalNotes?: string;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+
+    const existingCodes = new Set(rec.prescribedScreenings.map((s) => s.assessmentCode));
+    const newlyAdded: PrescribedScreeningItem[] = params.tests
+      .filter((t) => !existingCodes.has(t.code))
+      .map((t, idx) => ({
+        id: `scr-${rec.consultationId}-${t.code}-${Date.now()}-${idx}`,
+        consultationId: rec.consultationId,
+        assessmentCode: t.code,
+        assessmentTitle: t.title,
+        prescribedByDoctorName: params.doctorName || rec.doctorName,
+        prescribedByDoctorSpecialty: params.doctorSpecialty || rec.doctorSpecialty,
+        prescribedAt: new Date().toISOString(),
+        clinicalNotes: params.clinicalNotes?.trim() || undefined,
+        status: 'Pending'
+      }));
+
+    if (newlyAdded.length === 0) {
+      updatedRecord = rec;
+      return rec;
+    }
+
+    const mergedScreenings = [...rec.prescribedScreenings, ...newlyAdded];
+    const hasPending = mergedScreenings.some((s) => s.status === 'Pending');
+    const nextStatus: ConsultationWorkflowStatus =
+      rec.prescription && rec.prescription.medications?.length > 0 && !hasPending
+        ? 'Medicine Prescribed'
+        : hasPending
+        ? 'Screeners Prescribed'
+        : 'Screenings Completed';
+
+    updatedRecord = {
+      ...rec,
+      prescribedScreenings: mergedScreenings,
+      workflowStatus: nextStatus
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function removePrescribedScreening(consultationId: string, screeningId: string): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== consultationId && rec.consultationId !== consultationId) return rec;
+    const filtered = rec.prescribedScreenings.filter((s) => s.id !== screeningId);
+    const hasPending = filtered.some((s) => s.status === 'Pending');
+    let nextStatus: ConsultationWorkflowStatus = rec.workflowStatus;
+    if (filtered.length === 0) {
+      nextStatus = rec.prescription ? 'Medicine Prescribed' : 'Registered & Paid';
+    } else if (!hasPending) {
+      nextStatus = rec.prescription ? 'Medicine Prescribed' : 'Screenings Completed';
+    } else {
+      nextStatus = 'Screeners Prescribed';
+    }
+    updatedRecord = {
+      ...rec,
+      prescribedScreenings: filtered,
+      workflowStatus: nextStatus
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function recordPrescribedScreeningResult(params: {
+  consultationId: string;
+  screeningId: string;
+  result: AssessmentResult;
+  ratings: PrescribedScreeningRating[];
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+
+    const updatedScreenings = rec.prescribedScreenings.map((scr) => {
+      if (scr.id !== params.screeningId) return scr;
+      return {
+        ...scr,
+        status: 'Completed' as const,
+        completedAt: new Date().toISOString(),
+        totalScore: params.result.totalScore,
+        maxScore: params.result.maxScore,
+        severityGrade: params.result.severityGrade,
+        severityLabel: params.result.severityLabel,
+        clinicalInterpretation: params.result.clinicalInterpretation,
+        recommendedAction: params.result.recommendedAction,
+        subDomainScores: params.result.subDomainScores,
+        ratings: params.ratings
+      };
+    });
+
+    const allCompleted = updatedScreenings.length > 0 && updatedScreenings.every((s) => s.status === 'Completed');
+    const grade = params.result.severityGrade || '';
+    const nextTriage: ClinicalConsultationRecord['triageStatus'] =
+      grade === 'Severe' || grade === 'Critical'
+        ? 'Severe Clinical Risk'
+        : grade === 'Moderate'
+        ? 'Moderate Impairment'
+        : 'Mild / Maintenance';
+
+    const completedSummaryLines = updatedScreenings
+      .filter((s) => s.status === 'Completed')
+      .map((s) => `${s.assessmentCode}: ${s.totalScore}/${s.maxScore} (${s.severityLabel})`)
+      .join(' | ');
+
+    updatedRecord = {
+      ...rec,
+      prescribedScreenings: updatedScreenings,
+      workflowStatus: rec.workflowStatus === 'Medicine Prescribed' || rec.workflowStatus === 'Discharged'
+        ? rec.workflowStatus
+        : allCompleted
+        ? 'Screenings Completed'
+        : 'Screeners Prescribed',
+      triageStatus: nextTriage,
+      soapNote: rec.soapNote.isSigned
+        ? rec.soapNote
+        : {
+            ...rec.soapNote,
+            objective: completedSummaryLines
+              ? `Completed Doctor-Prescribed Screenings -> ${completedSummaryLines}`
+              : rec.soapNote.objective
+          }
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function saveConsultationPrescription(
+  consultationId: string,
+  prescription: MedicalPrescription
+): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== consultationId && rec.consultationId !== consultationId) return rec;
+    updatedRecord = {
+      ...rec,
+      prescription,
+      workflowStatus: rec.workflowStatus === 'Discharged' ? 'Discharged' : 'Medicine Prescribed'
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function updateConsultationSoapNote(
+  consultationId: string,
+  soapNote: ClinicalConsultationRecord['soapNote']
+): void {
+  const all = getAllConsultations();
+  const updatedList = all.map((rec) => {
+    if (rec.id !== consultationId && rec.consultationId !== consultationId) return rec;
+    return { ...rec, soapNote };
+  });
+  saveAllConsultations(updatedList);
+}

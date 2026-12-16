@@ -19,6 +19,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { ClinicalDischargeSummary } from '../types';
+import { downloadDischargeSummaryPdf, printElementDocument } from '../utils/printDocument';
 
 interface Props {
   isOpen: boolean;
@@ -37,9 +38,9 @@ export const DischargeSummaryModal: React.FC<Props> = ({
   const telemetry = summary.telemetryProgress;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div className="print-modal-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
       <div 
-        className="bg-white rounded-3xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+        className="print-modal-card bg-white rounded-3xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Action Header */}
@@ -60,7 +61,8 @@ export const DischargeSummaryModal: React.FC<Props> = ({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
+              type="button"
+              onClick={() => printElementDocument('printable-discharge-sheet', `Discharge_${summary.summaryNumber}`)}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               title="Print Clinical Discharge Summary"
             >
@@ -78,9 +80,9 @@ export const DischargeSummaryModal: React.FC<Props> = ({
         </div>
 
         {/* Scrollable Document Content */}
-        <div className="overflow-y-auto p-6 sm:p-10 space-y-6 text-slate-800 text-xs">
+        <div className="print-modal-scroll overflow-y-auto p-6 sm:p-10 space-y-6 text-slate-800 text-xs">
           
-          <div className="bg-white rounded-3xl border border-slate-300 p-6 sm:p-10 shadow-sm space-y-7 print:border-none print:shadow-none print:p-0">
+          <div id="printable-discharge-sheet" className="bg-white rounded-3xl border border-slate-300 p-6 sm:p-10 shadow-sm space-y-7 print:border-none print:shadow-none print:p-0">
             
             {/* 1. Hospital / Clinic Letterhead */}
             <div className="border-b-2 border-[#09234B] pb-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -388,13 +390,23 @@ export const DischargeSummaryModal: React.FC<Props> = ({
           </span>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.print()}
+              type="button"
+              onClick={() => printElementDocument('printable-discharge-sheet', `Discharge_${summary.summaryNumber}`)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold transition text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadDischargeSummaryPdf(summary)}
               className="px-4 py-2 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold transition text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download Discharge PDF</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition text-xs cursor-pointer"
             >

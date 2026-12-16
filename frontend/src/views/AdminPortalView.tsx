@@ -38,11 +38,14 @@ import {
   Banknote,
   ToggleLeft,
   ToggleRight,
-  Settings2
+  Settings2,
+  Pill
 } from 'lucide-react';
-import { PlatformVisibilitySettings } from '../types';
+import { PlatformVisibilitySettings, ClinicalConsultationRecord, MedicalPrescription } from '../types';
 import { getStoredPlatformVisibility, savePlatformVisibility, defaultVisibilitySettings } from '../api/client';
+import { getAllConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
+import { PrescriptionModal } from '../components/PrescriptionModal';
 
 export const AdminPortalView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'hero' | 'sections' | 'blog' | 'doctors' | 'screeners' | 'audit' | 'visibility'>('overview');
@@ -57,9 +60,12 @@ export const AdminPortalView: React.FC = () => {
   const [overview, setOverview] = useState<any | null>(null);
   const [escalations, setEscalations] = useState<any[]>([]);
   const [screeningSubmissions, setScreeningSubmissions] = useState<any[]>([]);
+  const [consultations, setConsultations] = useState<ClinicalConsultationRecord[]>(() => getAllConsultations());
   const [selectedScreeningReport, setSelectedScreeningReport] = useState<ScreeningReportData | null>(null);
   const [isScreeningModalOpen, setIsScreeningModalOpen] = useState(false);
   const [isEscalationQueueModal, setIsEscalationQueueModal] = useState(false);
+  const [activePrescription, setActivePrescription] = useState<MedicalPrescription | null>(null);
+  const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
   const [pendingClinicians, setPendingClinicians] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
@@ -105,7 +111,22 @@ export const AdminPortalView: React.FC = () => {
 
   useEffect(() => {
     loadAllAdminData();
+    const unsub = subscribeWorkflowStore(() => {
+      setConsultations(getAllConsultations());
+    });
+    return unsub;
   }, []);
+
+  const findConsultationForPatient = (patientName?: string, patientId?: string): ClinicalConsultationRecord | undefined => {
+    const nameLower = (patientName || '').trim().toLowerCase();
+    const idLower = (patientId || '').trim().toLowerCase();
+    return consultations.find(
+      (c) =>
+        (idLower && (c.patientId.toLowerCase() === idLower || c.patientUserId?.toLowerCase() === idLower)) ||
+        (nameLower && c.patientName.toLowerCase() === nameLower) ||
+        (nameLower && nameLower.length > 3 && c.patientName.toLowerCase().includes(nameLower))
+    );
+  };
 
   const loadAllAdminData = async () => {
     setLoading(true);
@@ -666,15 +687,17 @@ export const AdminPortalView: React.FC = () => {
               <div className="space-y-3 text-xs">
                 {escalations.map(esc => {
                   const isPending = esc.status === 'PendingReview';
+                  const matchedCons = findConsultationForPatient(esc.patientName, esc.patientId);
+                  const rx = matchedCons?.prescription;
                   return (
                     <div
                       key={esc.id}
-                      className={`rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                      className={`rounded-2xl p-4 border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
                         isPending ? 'bg-rose-50/70 border-rose-200' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                      <div className="space-y-1.5 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
                             isPending ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-200 text-slate-700'
                           }`}>
@@ -684,13 +707,15 @@ export const AdminPortalView: React.FC = () => {
                           <span className="text-slate-400">&bull; {new Date(esc.date).toLocaleString()}</span>
                         </div>
                         <p className="font-semibold text-rose-900">{esc.triggerReason}</p>
-                        <div className="flex items-center gap-3 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5">
                           <p className="text-slate-500 text-[11px]">Severity Grade: <strong className="text-slate-800">{esc.severity}</strong> (Score: <strong className="text-[#1672B9]">{esc.score}/{esc.maxScore || 60}</strong>)</p>
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedScreeningReport({
                                 id: esc.id,
+                                consultationId: matchedCons?.consultationId,
+                                prescribedByDoctorName: matchedCons?.doctorName,
                                 patientId: esc.patientId,
                                 patientName: esc.patientName,
                                 assessmentCode: esc.assessmentCode || 'SAS_SV',
@@ -716,14 +741,62 @@ export const AdminPortalView: React.FC = () => {
                             <span>Inspect Questions &amp; Ratings &rarr;</span>
                           </button>
                         </div>
+
+                        {/* Treating Doctor & Issued Prescription Traceability Strip */}
+                        <div className="mt-1.5 rounded-xl bg-white/90 border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          {matchedCons ? (
+                            <>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span className="text-slate-700">
+                                  <Stethoscope className="w-3.5 h-3.5 inline text-[#1672B9] mr-1" />
+                                  Treating Doctor: <strong className="text-slate-900">{matchedCons.doctorName}</strong> ({matchedCons.doctorSpecialty})
+                                </span>
+                                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#EAF3FC] text-[#1672B9] font-bold">
+                                  {matchedCons.consultationId} &bull; {matchedCons.workflowStatus}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {rx && rx.medications.length > 0 ? (
+                                  <span className="text-emerald-800 font-semibold">
+                                    ℞ {rx.rxNumber}: {rx.medications.map(m => `${m.name} (${m.dosage}, ${m.duration})`).join(' · ')}
+                                  </span>
+                                ) : (
+                                  <span className="text-amber-700 font-semibold">
+                                    No medicine prescribed yet
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-500">
+                              <Stethoscope className="w-3.5 h-3.5 inline text-slate-400 mr-1" />
+                              Treating Doctor: <strong className="text-slate-700">Not Assigned Yet</strong> (Public / pre-booking screening — no paid consultation linked)
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="flex flex-wrap sm:flex-nowrap items-stretch sm:items-center gap-2 shrink-0">
+                        {rx && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePrescription(rx);
+                              setIsPrescriptionModalOpen(true);
+                            }}
+                            className="rounded-xl bg-[#09234B] hover:bg-[#123972] text-white px-3.5 py-2 font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer text-xs whitespace-nowrap"
+                          >
+                            <Pill className="w-3.5 h-3.5 text-[#E5B54A]" />
+                            <span>View / Print Rx</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedScreeningReport({
                               id: esc.id,
+                              consultationId: matchedCons?.consultationId,
+                              prescribedByDoctorName: matchedCons?.doctorName,
                               patientId: esc.patientId,
                               patientName: esc.patientName,
                               assessmentCode: esc.assessmentCode || 'SAS_SV',
@@ -805,8 +878,8 @@ export const AdminPortalView: React.FC = () => {
             {screeningSubmissions.length > 0 ? (
               <div className="rounded-2xl border border-slate-200 overflow-hidden">
                 <div className="bg-slate-50 px-4 py-3 font-bold text-slate-700 grid grid-cols-12 gap-2 text-xs">
-                  <span className="col-span-3">Patient Name &amp; ID</span>
-                  <span className="col-span-3">Assessment Scale</span>
+                  <span className="col-span-3">Patient &amp; Treating Doctor</span>
+                  <span className="col-span-3">Assessment &amp; Prescription</span>
                   <span className="col-span-2 text-center">Score &amp; Severity</span>
                   <span className="col-span-2 text-center">Completion Date</span>
                   <span className="col-span-2 text-right">Actions</span>
@@ -815,20 +888,33 @@ export const AdminPortalView: React.FC = () => {
                 <div className="divide-y divide-slate-100 bg-white text-xs">
                   {screeningSubmissions.map((scr: any) => {
                     const isSevere = scr.severity?.toLowerCase().includes('severe') || scr.requiresImmediateReview;
+                    const matchedCons = findConsultationForPatient(scr.patientName, scr.patientId);
+                    const rx = matchedCons?.prescription;
                     return (
                       <div key={scr.id} className="px-4 py-3.5 grid grid-cols-12 gap-2 items-center hover:bg-slate-50/80 transition">
                         <div className="col-span-3 space-y-0.5">
-                          <p className="font-bold text-slate-900">{scr.patientName || 'Aditya Verma'}</p>
-                          <span className="font-mono text-[10px] text-slate-400">
+                          <p className="font-bold text-slate-900">{scr.patientName || 'Patient'}</p>
+                          <span className="font-mono text-[10px] text-slate-400 block">
                             ID: {scr.patientId?.substring(0, 8) || scr.id?.substring(0, 8)}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#1672B9] block">
+                            {matchedCons ? `${matchedCons.doctorName} (${matchedCons.consultationId})` : 'Public / Unassigned'}
                           </span>
                         </div>
 
-                        <div className="col-span-3 space-y-0.5">
+                        <div className="col-span-3 space-y-1">
                           <p className="font-semibold text-slate-800">
                             {scr.assessmentCode === 'SAS_SV' ? 'Smartphone Addiction Scale (SAS-SV)' : scr.assessmentCode}
                           </p>
-                          <span className="text-[10px] text-slate-400">Validated 10-Item Normative Index</span>
+                          {rx && rx.medications.length > 0 ? (
+                            <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">
+                              ℞ {rx.medications.map(m => `${m.name} (${m.duration})`).join(', ')}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 block">
+                              {matchedCons ? 'Pending Medicine Rx' : 'Validated Screener'}
+                            </span>
+                          )}
                         </div>
 
                         <div className="col-span-2 text-center space-y-0.5">
@@ -849,12 +935,14 @@ export const AdminPortalView: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="col-span-2 text-right">
+                        <div className="col-span-2 text-right flex flex-col items-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedScreeningReport({
                                 id: scr.id,
+                                consultationId: matchedCons?.consultationId,
+                                prescribedByDoctorName: matchedCons?.doctorName,
                                 patientId: scr.patientId,
                                 patientName: scr.patientName,
                                 assessmentCode: scr.assessmentCode,
@@ -879,6 +967,19 @@ export const AdminPortalView: React.FC = () => {
                             <Eye className="w-3.5 h-3.5" />
                             <span>View Full Report</span>
                           </button>
+                          {rx && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActivePrescription(rx);
+                                setIsPrescriptionModalOpen(true);
+                              }}
+                              className="rounded-xl bg-[#09234B] hover:bg-[#123972] text-white px-3 py-1 font-bold transition inline-flex items-center gap-1 cursor-pointer text-[11px]"
+                            >
+                              <Pill className="w-3 h-3 text-[#E5B54A]" />
+                              <span>View Rx</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -891,6 +992,81 @@ export const AdminPortalView: React.FC = () => {
                 <p>No screening submissions recorded yet.</p>
               </div>
             )}
+          </div>
+
+          {/* Section: Consultations, Treating Doctors & Issued Prescriptions Ledger */}
+          <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center shadow-xs">
+                  <Stethoscope className="w-5 h-5 text-[#1672B9]" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                    Patient Consultations, Treating Doctors &amp; Issued Prescriptions
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    End-to-end clinical audit showing each patient&apos;s treating doctor, prescribed screeners, and issued medications
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full bg-[#EAF3FC] px-3 py-1 text-xs font-bold text-[#1672B9]">
+                {consultations.length} Active Consultations
+              </span>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {consultations.map((cons) => (
+                <div key={cons.id} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-[#09234B] text-white">
+                        {cons.consultationId}
+                      </span>
+                      <strong className="text-slate-900 text-sm">{cons.patientName}</strong>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                        {cons.paymentStatus} &bull; ₹{cons.feePaid}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-bold text-[10px]">
+                        {cons.workflowStatus}
+                      </span>
+                    </div>
+
+                    <p className="text-slate-700">
+                      <strong>Treating Consultant:</strong> {cons.doctorName} ({cons.doctorSpecialty}) &bull;{' '}
+                      <span className="text-slate-500">Screeners: {cons.prescribedScreenings.filter(s => s.status === 'Completed').length}/{cons.prescribedScreenings.length} completed</span>
+                    </p>
+
+                    {cons.prescription && cons.prescription.medications.length > 0 ? (
+                      <div className="rounded-xl bg-white border border-emerald-200 px-3 py-2 text-[11px] text-emerald-900">
+                        <strong className="font-bold">℞ Prescription #{cons.prescription.rxNumber}:</strong>{' '}
+                        {cons.prescription.medications.map(m => `${m.name} (${m.dosage} · ${m.frequency} · ${m.duration})`).join(' | ')}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-amber-700 font-medium">
+                        No medication prescription issued yet for this consultation.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {cons.prescription && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivePrescription(cons.prescription || null);
+                          setIsPrescriptionModalOpen(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#09234B] hover:bg-[#123972] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Pill className="w-3.5 h-3.5 text-[#E5B54A]" />
+                        <span>View / Print Rx</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -3000,6 +3176,14 @@ export const AdminPortalView: React.FC = () => {
         report={selectedScreeningReport}
         onResolveEscalation={handleResolveEscalation}
         isEscalationQueue={isEscalationQueueModal}
+      />
+
+      {/* Official Medical E-Prescription Modal */}
+      <PrescriptionModal
+        isOpen={isPrescriptionModalOpen}
+        onClose={() => setIsPrescriptionModalOpen(false)}
+        prescription={activePrescription}
+        canEdit={false}
       />
     </div>
   );

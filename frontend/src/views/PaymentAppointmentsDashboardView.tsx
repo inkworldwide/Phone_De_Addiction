@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { getAllConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
 import { 
   Receipt, 
   CreditCard, 
@@ -507,9 +508,90 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     }
   ]);
 
+  const [workflowConsultations, setWorkflowConsultations] = useState(() => getAllConsultations());
+
+  useEffect(() => {
+    const unsub = subscribeWorkflowStore(() => {
+      setWorkflowConsultations(getAllConsultations());
+    });
+    return unsub;
+  }, []);
+
   const [statusFilter, setStatusFilter] = useState<'All' | AppointmentPaymentStatus>('All');
   const [methodFilter, setMethodFilter] = useState<'All' | PaymentMethodType>('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Merge newly booked paid consultations from workflow store with seeded ledger records
+  const mergedRecords: PaymentDashboardRecord[] = [
+    ...workflowConsultations
+      .filter(wc => !records.some(r => r.invoiceNumber === wc.invoiceNumber || r.appointmentId === wc.consultationId))
+      .map((wc): PaymentDashboardRecord => ({
+        id: wc.id,
+        appointmentId: wc.consultationId,
+        patientName: wc.patientName,
+        patientAge: wc.patientAge,
+        patientCohort: wc.cohort,
+        patientPhone: wc.patientPhone,
+        doctorName: wc.doctorName,
+        doctorSpecialty: wc.doctorSpecialty,
+        scheduledTime: wc.appointmentTime,
+        durationMinutes: 45,
+        consultationMode: wc.consultationMode,
+        amount: wc.feePaid,
+        paymentMethod: wc.paymentMethod,
+        status:
+          wc.workflowStatus === 'Medicine Prescribed' || wc.workflowStatus === 'Discharged'
+            ? 'Completed'
+            : 'In Progress',
+        workflowStatus: wc.workflowStatus,
+        prescribedScreenings: wc.prescribedScreenings,
+        isLiveWorkflow: true,
+        invoiceNumber: wc.invoiceNumber,
+        transactionId: wc.transactionReference,
+        invoice: wc.invoice || {
+          id: `inv-${wc.id}`,
+          invoiceNumber: wc.invoiceNumber,
+          date: wc.intakeDate,
+          appointmentId: wc.consultationId,
+          patientName: wc.patientName,
+          patientId: wc.patientId,
+          patientPhone: wc.patientPhone,
+          patientEmail: wc.patientEmail,
+          doctorName: wc.doctorName,
+          doctorSpecialty: wc.doctorSpecialty,
+          doctorLicense: wc.doctorLicense,
+          consultationFee: Math.round((wc.feePaid / 1.18) * 100) / 100,
+          digitalAssessmentFee: 0,
+          subTotal: Math.round((wc.feePaid / 1.18) * 100) / 100,
+          cgst: Math.round(((wc.feePaid - wc.feePaid / 1.18) / 2) * 100) / 100,
+          sgst: Math.round(((wc.feePaid - wc.feePaid / 1.18) / 2) * 100) / 100,
+          totalAmount: wc.feePaid,
+          paymentMethod: wc.paymentMethod,
+          transactionReference: wc.transactionReference,
+          status: 'PAID'
+        },
+        prescription: wc.prescription,
+        dischargeSummary: wc.dischargeSummary
+      })),
+    ...records.map(r => {
+      const matchedWc = workflowConsultations.find(wc => wc.invoiceNumber === r.invoiceNumber);
+      return matchedWc
+        ? {
+            ...r,
+            status:
+              matchedWc.workflowStatus === 'Medicine Prescribed' ||
+              matchedWc.workflowStatus === 'Discharged'
+                ? 'Completed'
+                : r.status,
+            workflowStatus: matchedWc.workflowStatus,
+            prescribedScreenings: matchedWc.prescribedScreenings,
+            isLiveWorkflow: true,
+            prescription: matchedWc.prescription || r.prescription,
+            dischargeSummary: matchedWc.dischargeSummary || r.dischargeSummary
+          }
+        : r;
+    })
+  ];
 
   // Mark Completed Action
   const handleMarkCompleted = (recordId: string) => {
@@ -561,7 +643,7 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
   const isPatient = !isAdmin && !isDoctor && !isParent;
 
   // Role-Scoped Records Filtering
-  const scopedRecords = records.filter(r => {
+  const scopedRecords = mergedRecords.filter(r => {
     // 1. Super Admin sees ALL records
     if (isAdmin) return true;
 
@@ -597,11 +679,11 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     const patName = r.patientName.toLowerCase();
     const userDisplay = (session?.displayName || '').toLowerCase();
     const userEmail = (session?.email || '').toLowerCase();
+    const isDemoAdult = userEmail === 'adult@example.com' || userDisplay.includes('aditya');
     return (
-      patName.includes('aditya') || 
-      patName.includes('verma') || 
-      patName.includes(userDisplay) || 
-      r.invoice.patientEmail.toLowerCase() === userEmail
+      (isDemoAdult && (patName.includes('aditya') || patName.includes('verma'))) ||
+      (userDisplay.length > 0 && patName.includes(userDisplay)) ||
+      (userEmail.length > 0 && r.invoice.patientEmail.toLowerCase() === userEmail)
     );
   });
 
@@ -906,10 +988,31 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      {/* Doctor */}
+                      {/* Doctor & Prescribed Rx */}
                       <td className="py-4 px-3">
                         <div className="font-bold text-slate-900">{rec.doctorName}</div>
                         <div className="text-[11px] text-slate-500">{rec.doctorSpecialty}</div>
+                        {rec.prescription && rec.prescription.medications.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {rec.prescription.medications.slice(0, 2).map((med, mIdx) => (
+                              <span
+                                key={`${rec.id}-med-${mIdx}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold"
+                                title={`${med.name} • ${med.dosage} • ${med.frequency} • ${med.duration}`}
+                              >
+                                <Pill className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
+                                <span>
+                                  {med.name} ({med.dosage})
+                                </span>
+                              </span>
+                            ))}
+                            {rec.prescription.medications.length > 2 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                +{rec.prescription.medications.length - 2} more
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       {/* Schedule */}
@@ -965,35 +1068,60 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
 
                       {/* Status */}
                       <td className="py-4 px-3">
-                        {rec.status === 'In Progress' && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-100 text-[#186AAB] rounded-full text-xs font-bold border border-blue-200">
-                            <span className="w-2 h-2 rounded-full bg-[#186AAB] animate-ping" />
-                            In Progress
-                          </span>
-                        )}
-                        {rec.status === 'Completed' && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#EAF3FC] text-[#1672B9] rounded-full text-xs font-bold border border-[#1672B9]/20">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#1672B9]" />
-                            Completed
-                          </span>
-                        )}
-                        {rec.status === 'Cancelled & Refunded' && (
-                          <div>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-100 text-rose-800 rounded-full text-xs font-bold border border-rose-200">
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              Cancelled & Refunded
+                        <div className="space-y-1.5">
+                          {rec.status === 'In Progress' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-100 text-[#186AAB] rounded-full text-xs font-bold border border-blue-200">
+                              <span className="w-2 h-2 rounded-full bg-[#186AAB] animate-ping" />
+                              In Progress
                             </span>
-                            <div className="text-[10px] text-rose-600 font-mono mt-0.5 font-bold">
-                              {rec.refundReference}
+                          )}
+                          {rec.status === 'Completed' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#EAF3FC] text-[#1672B9] rounded-full text-xs font-bold border border-[#1672B9]/20">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#1672B9]" />
+                              Completed
+                            </span>
+                          )}
+                          {rec.status === 'Cancelled & Refunded' && (
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-100 text-rose-800 rounded-full text-xs font-bold border border-rose-200">
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                Cancelled & Refunded
+                              </span>
+                              <div className="text-[10px] text-rose-600 font-mono mt-0.5 font-bold">
+                                {rec.refundReference}
+                              </div>
                             </div>
-                          </div>
-                        )}
-                        {rec.status === 'Pending Payment' && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-bold border border-amber-200">
-                            <Clock className="w-3.5 h-3.5" />
-                            Pending Payment
-                          </span>
-                        )}
+                          )}
+                          {rec.status === 'Pending Payment' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-bold border border-amber-200">
+                              <Clock className="w-3.5 h-3.5" />
+                              Pending Payment
+                            </span>
+                          )}
+
+                          {rec.workflowStatus && (
+                            <div>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  rec.workflowStatus === 'Medicine Prescribed' ||
+                                  rec.workflowStatus === 'Discharged'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : rec.workflowStatus === 'Screenings Completed'
+                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                    : rec.workflowStatus === 'Screeners Prescribed'
+                                    ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {rec.workflowStatus === 'Medicine Prescribed'
+                                  ? 'Medicine Prescribed (Rx Issued)'
+                                  : rec.workflowStatus === 'Screenings Completed'
+                                  ? 'Screenings Done • Awaiting Rx'
+                                  : rec.workflowStatus}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* Actions */}
@@ -1002,19 +1130,79 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                           {/* 1. Screening Psychometrics */}
                           <button
                             onClick={() => {
-                              setSelectedScreeningReport({
-                                patientName: rec.patientName,
-                                patientId: rec.invoice.patientId,
-                                assessmentCode: 'SAS_SV',
-                                assessmentTitle: 'Smartphone Addiction Scale (SAS-SV) Clinical Intake Report',
-                                score: rec.patientCohort === 'Parent' ? 28 : 42,
-                                maxScore: 60,
-                                severity: rec.patientCohort === 'Parent' ? 'Moderate Risk' : 'Severe / High Risk',
-                                severityLabel: 'Clinical Triage Evaluation',
-                                clinicalInterpretation: `Patient ${rec.patientName} submitted pre-session psychometric screening indicating bedtime smartphone usage and withdrawal craving.`,
-                                recommendedAction: 'Formulate personalized CBT behavioral contract, screen curfew, and non-pharmacological sleep grounding.',
-                                date: rec.scheduledTime
-                              });
+                              const completedScr = rec.prescribedScreenings?.find(
+                                s => s.status === 'Completed'
+                              );
+                              const firstScr = rec.prescribedScreenings?.[0];
+                              if (completedScr) {
+                                setSelectedScreeningReport({
+                                  patientName: rec.patientName,
+                                  patientId: rec.invoice.patientId,
+                                  assessmentCode: completedScr.assessmentCode,
+                                  assessmentTitle: completedScr.assessmentTitle,
+                                  score: completedScr.totalScore ?? 0,
+                                  maxScore: completedScr.maxScore,
+                                  severity: completedScr.severityGrade || 'Evaluated',
+                                  severityLabel: completedScr.severityLabel || 'Completed Screening',
+                                  clinicalInterpretation:
+                                    completedScr.clinicalInterpretation ||
+                                    `Completed prescribed ${completedScr.assessmentTitle} under ${completedScr.prescribedByDoctorName}.`,
+                                  recommendedAction:
+                                    completedScr.recommendedAction ||
+                                    'Review score ratings and proceed with prescribed care plan.',
+                                  date: completedScr.completedAt || rec.scheduledTime,
+                                  consultationId: rec.appointmentId,
+                                  prescribedByDoctorName: completedScr.prescribedByDoctorName,
+                                  responses: completedScr.ratings?.map(rt => ({
+                                    questionCode: rt.questionCode,
+                                    selectedValue: rt.selectedValue,
+                                    questionText: rt.questionText,
+                                    dimension: rt.dimension,
+                                    scaleMax: rt.scaleMax
+                                  }))
+                                });
+                              } else if (rec.isLiveWorkflow) {
+                                setSelectedScreeningReport({
+                                  patientName: rec.patientName,
+                                  patientId: rec.invoice.patientId,
+                                  assessmentCode: firstScr?.assessmentCode || 'PENDING',
+                                  assessmentTitle:
+                                    firstScr?.assessmentTitle ||
+                                    'Doctor Screening Prescription Status',
+                                  score: 0,
+                                  maxScore: firstScr?.maxScore || 60,
+                                  severity: firstScr ? 'Prescribed (Pending)' : 'Awaiting Screener',
+                                  severityLabel:
+                                    rec.workflowStatus || 'Registered & Paid',
+                                  clinicalInterpretation: firstScr
+                                    ? `${rec.doctorName} prescribed ${rec.prescribedScreenings?.length} screening test(s). Waiting for patient to complete them under MY SCREENINGS.`
+                                    : `Appointment confirmed & paid (${rec.appointmentId}). Waiting for ${rec.doctorName} to prescribe initial screening tests.`,
+                                  recommendedAction:
+                                    'Open MY SCREENINGS after doctor assigns screening tools.',
+                                  date: rec.scheduledTime,
+                                  consultationId: rec.appointmentId,
+                                  prescribedByDoctorName: rec.doctorName
+                                });
+                              } else {
+                                setSelectedScreeningReport({
+                                  patientName: rec.patientName,
+                                  patientId: rec.invoice.patientId,
+                                  assessmentCode: 'SAS_SV',
+                                  assessmentTitle:
+                                    'Smartphone Addiction Scale (SAS-SV) Clinical Intake Report',
+                                  score: rec.patientCohort === 'Parent' ? 28 : 42,
+                                  maxScore: 60,
+                                  severity:
+                                    rec.patientCohort === 'Parent'
+                                      ? 'Moderate Risk'
+                                      : 'Severe / High Risk',
+                                  severityLabel: 'Clinical Triage Evaluation',
+                                  clinicalInterpretation: `Patient ${rec.patientName} submitted pre-session psychometric screening indicating bedtime smartphone usage and withdrawal craving.`,
+                                  recommendedAction:
+                                    'Formulate personalized CBT behavioral contract, screen curfew, and non-pharmacological sleep grounding.',
+                                  date: rec.scheduledTime
+                                });
+                              }
                               setIsScreeningModalOpen(true);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#EAF3FC] hover:bg-[#d6e9f9] text-[#1672B9] font-bold rounded-xl transition cursor-pointer text-xs"
@@ -1025,18 +1213,38 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                           </button>
 
                           {/* 2. Official Medical E-Prescription (Rx) */}
-                          <button
-                            onClick={() => {
-                              const rx = rec.prescription || buildDefaultPrescription(rec);
-                              setActivePrescription(rx);
-                              setIsPrescriptionModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl transition cursor-pointer text-xs border border-indigo-200"
-                            title={isDoctor ? "Write / View Digital E-Prescription" : "View Official Medical E-Prescription"}
-                          >
-                            <Pill className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>{isDoctor && rec.status === 'In Progress' ? '℞ Prescribe' : '℞ Prescription'}</span>
-                          </button>
+                          {rec.isLiveWorkflow && !rec.prescription ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 text-slate-500 font-bold rounded-xl text-xs border border-slate-200"
+                              title="Doctor will issue medicine E-Prescription after reviewing your completed screenings"
+                            >
+                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              <span>Pending Doctor Rx</span>
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                const rx = rec.prescription || buildDefaultPrescription(rec);
+                                setActivePrescription(rx);
+                                setIsPrescriptionModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl transition cursor-pointer text-xs border border-indigo-200"
+                              title={
+                                isDoctor
+                                  ? 'Write / View Digital E-Prescription'
+                                  : 'View & Print Official Medical E-Prescription'
+                              }
+                            >
+                              <Pill className="w-3.5 h-3.5 text-indigo-600" />
+                              <span>
+                                {rec.prescription
+                                  ? '℞ View & Print Rx'
+                                  : isDoctor && rec.status === 'In Progress'
+                                  ? '℞ Prescribe'
+                                  : '℞ Prescription'}
+                              </span>
+                            </button>
+                          )}
 
                           {/* 3. Clinical Discharge Summary / Treatment History */}
                           <button

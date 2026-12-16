@@ -24,6 +24,7 @@ import { FindDoctorsView } from './views/FindDoctorsView';
 
 import { UserSession, Appointment, MedicalInvoice } from './types';
 import { getStoredSession, clearSession, saveSession, api } from './api/client';
+import { createPaidConsultation } from './api/clinicalWorkflowStore';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<string>('landing');
@@ -45,13 +46,17 @@ export const App: React.FC = () => {
   // Payment & Invoice Modals
   const [invoiceModalOpen, setInvoiceModalOpen] = useState<boolean>(false);
   const [activeInvoice, setActiveInvoice] = useState<MedicalInvoice | null>(null);
+  const [lastConsultationId, setLastConsultationId] = useState<string | undefined>(undefined);
   const [paymentModalOpen, setPaymentModalOpen] = useState<boolean>(false);
   const [paymentDetails, setPaymentDetails] = useState<{
     doctorName?: string;
     doctorSpecialty?: string;
     doctorLicense?: string;
     patientName?: string;
+    patientEmail?: string;
+    patientPhone?: string;
     consultationFee?: number;
+    selectedSlot?: string;
   }>({});
 
   // Deep-linking / Contextual routing parameters
@@ -161,14 +166,13 @@ export const App: React.FC = () => {
         session={session}
         onLogout={handleLogout}
         onOpenCrisisModal={() => handleOpenCrisisModal()}
-        onQuickSwitchRole={handleQuickSwitchRole}
       />
 
       {/* Main Dynamic Viewport */}
       <main className="flex-1 w-full">
         {activeView === 'patient-reg' && (
           <PatientRegistrationView
-            onSuccess={handleLoginSuccess}
+            onSuccess={(newSession) => setSession(newSession)}
             onProceedToBooking={() => {
               setActiveView('find-doctors');
             }}
@@ -267,12 +271,15 @@ export const App: React.FC = () => {
 
         {activeView === 'assessments' && (
           <AssessmentEngineView
+            session={session}
             initialCode={assessmentCode}
             onBookConsultation={(summary) => {
               if (summary) setRecentAssessment(summary);
               setActiveView('find-doctors');
             }}
             onOpenCrisisModal={(lines) => handleOpenCrisisModal(lines)}
+            onNavigateToAuth={() => setActiveView('auth')}
+            onNavigateToRegister={() => setActiveView('patient-reg')}
           />
         )}
 
@@ -281,12 +288,15 @@ export const App: React.FC = () => {
             session={session}
             recentAssessment={recentAssessment}
             onBookConsultation={(details) => {
+              const latestSession = session || getStoredSession();
               setPaymentDetails({
                 doctorName: details.doctorName,
                 doctorSpecialty: details.doctorSpecialty,
                 doctorLicense: details.doctorLicense,
-                patientName: session?.displayName || 'Aditya Verma',
-                consultationFee: details.consultationFee
+                patientName: latestSession?.displayName || 'Registered Patient',
+                patientEmail: latestSession?.email || 'patient@phonedetox.org',
+                consultationFee: details.consultationFee,
+                selectedSlot: details.selectedSlot
               });
               setPaymentModalOpen(true);
             }}
@@ -458,9 +468,18 @@ export const App: React.FC = () => {
         doctorName={paymentDetails.doctorName}
         doctorSpecialty={paymentDetails.doctorSpecialty}
         doctorLicense={paymentDetails.doctorLicense}
-        patientName={paymentDetails.patientName || session?.displayName || 'Aditya Verma'}
+        patientName={paymentDetails.patientName || session?.displayName || getStoredSession()?.displayName || 'Registered Patient'}
+        patientEmail={paymentDetails.patientEmail || session?.email || getStoredSession()?.email || 'patient@phonedetox.org'}
+        patientPhone={paymentDetails.patientPhone}
         consultationFee={paymentDetails.consultationFee || 1500}
         onPaymentSuccess={(invoice) => {
+          const currentSession = session || getStoredSession();
+          const createdConsultation = createPaidConsultation({
+            session: currentSession,
+            invoice,
+            selectedSlot: paymentDetails.selectedSlot
+          });
+          setLastConsultationId(createdConsultation.consultationId);
           setPaymentModalOpen(false);
           setActiveInvoice(invoice);
           setInvoiceModalOpen(true);
@@ -472,6 +491,8 @@ export const App: React.FC = () => {
         isOpen={invoiceModalOpen}
         onClose={() => setInvoiceModalOpen(false)}
         invoice={activeInvoice}
+        consultationId={lastConsultationId}
+        onProceedToScreenings={() => setActiveView('assessments')}
       />
 
       {/* Clinical Sandbox Evaluator Dock */}
@@ -482,7 +503,19 @@ export const App: React.FC = () => {
             Sandbox Role:
           </span>
           <select
-            value={session?.displayName || 'Adult Patient'}
+            value={
+              session?.email === 'parent@example.com'
+                ? 'Parent / Guardian'
+                : session?.email === 'aarav@example.com'
+                ? 'Child (Aarav, 14)'
+                : session?.email === 'dr.sharma@phonedetox.org'
+                ? 'Psychologist (Dr. Sharma)'
+                : session?.email === 'dr.kapoor@phonedetox.org'
+                ? 'Psychiatrist (Dr. Kapoor)'
+                : session?.email === 'admin@phonedetox.org'
+                ? 'Super Administrator'
+                : 'Adult Patient'
+            }
             onChange={(e) => handleQuickSwitchRole(e.target.value)}
             className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer pr-1"
           >

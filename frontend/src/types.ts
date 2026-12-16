@@ -289,5 +289,85 @@ export interface PaymentDashboardRecord {
   invoice: MedicalInvoice;
   prescription?: MedicalPrescription;
   dischargeSummary?: ClinicalDischargeSummary;
+  workflowStatus?: ConsultationWorkflowStatus;
+  prescribedScreenings?: PrescribedScreeningItem[];
+  isLiveWorkflow?: boolean;
+}
+
+export type ConsultationWorkflowStatus =
+  | 'Registered & Paid'
+  | 'Screeners Prescribed'
+  | 'Screenings Completed'
+  | 'Medicine Prescribed'
+  | 'Discharged';
+
+export interface PrescribedScreeningRating {
+  questionCode: string;
+  questionText?: string;
+  dimension?: string;
+  selectedValue: number;
+  scaleMax?: number;
+}
+
+export interface PrescribedScreeningItem {
+  id: string;
+  consultationId: string;
+  assessmentCode: string;
+  assessmentTitle: string;
+  prescribedByDoctorName: string;
+  prescribedByDoctorSpecialty: string;
+  prescribedAt: string;
+  clinicalNotes?: string;
+  status: 'Pending' | 'Completed';
+  completedAt?: string;
+  totalScore?: number;
+  maxScore?: number;
+  severityGrade?: string;
+  severityLabel?: string;
+  clinicalInterpretation?: string;
+  recommendedAction?: string;
+  subDomainScores?: Record<string, number>;
+  ratings?: PrescribedScreeningRating[];
+}
+
+export interface ClinicalConsultationRecord {
+  id: string;
+  consultationId: string;
+  appointmentId: string;
+  patientUserId?: string;
+  patientName: string;
+  patientId: string;
+  patientEmail: string;
+  patientPhone: string;
+  patientAge: number;
+  patientGender: string;
+  cohort: 'Adult' | 'Child' | 'Teen' | 'Parent';
+  guardianName?: string;
+  chiefComplaint: string;
+  intakeDate: string;
+  appointmentTime: string;
+  consultationMode: 'Video Telehealth' | 'In-Clinic Physical';
+  doctorName: string;
+  doctorSpecialty: string;
+  doctorLicense: string;
+  feePaid: number;
+  paymentMethod: PaymentMethodType;
+  paymentStatus: 'PAID' | 'PENDING' | 'REFUNDED';
+  invoiceNumber: string;
+  transactionReference: string;
+  paidAt: string;
+  invoice?: MedicalInvoice;
+  workflowStatus: ConsultationWorkflowStatus;
+  triageStatus: 'Severe Clinical Risk' | 'Moderate Impairment' | 'Mild / Maintenance' | 'Discharged' | 'Awaiting Screener';
+  prescribedScreenings: PrescribedScreeningItem[];
+  soapNote: {
+    subjective: string;
+    objective: string;
+    assessment: string;
+    plan: string;
+    isSigned: boolean;
+  };
+  prescription?: MedicalPrescription;
+  dischargeSummary?: ClinicalDischargeSummary;
 }
 
