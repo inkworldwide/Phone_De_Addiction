@@ -24,6 +24,7 @@ public class CmsController : ControllerBase
 
     [Authorize]
     [HttpPut("content")]
+    [HttpPut("/api/v1/admin/cms/content")]
     public ActionResult<ApiResponse<object>> UpdateContent([FromBody] JsonElement newContent)
     {
         lock (FileLock)
@@ -44,6 +45,7 @@ public class CmsController : ControllerBase
 
     [Authorize]
     [HttpPost("reset")]
+    [HttpPost("/api/v1/admin/cms/reset")]
     public ActionResult<ApiResponse<object>> ResetToDefaults()
     {
         lock (FileLock)
@@ -291,6 +293,24 @@ public class CmsController : ControllerBase
                 CrisisHotline = "24/7 Crisis Hotline: 14416 (Tele-MANAS) / 988",
                 Email = "care@phonedetox.org",
                 Phone = "(011) 14416 / 988"
+            },
+            HeaderConfig = new
+            {
+                HoursLabel = "Hours:",
+                HoursText = "Mon – Sat: 8:00 AM – 8:00 PM IST",
+                ComplianceText = "HIPAA & India DPDP Act 2023 Compliant",
+                CrisisLabel = "24/7 Crisis Hotline:",
+                CrisisHotline = "14416 (Tele-MANAS) / 988",
+                FollowUsLabel = "Follow Us:",
+                YoutubeUrl = "https://youtube.com",
+                LinkedInUrl = "https://linkedin.com",
+                XUrl = "https://x.com",
+                LogoUrl = "/images/logo.png",
+                LogoAlt = "PhoneDeAddict - Digital Behavioral Health Clinic",
+                EmailCardLabel = "EMAIL CONSULTATION",
+                EmailAddress = "care@phonedetox.org",
+                HelplineCardLabel = "24/7 HELPLINE",
+                HelplineNumber = "(011) 14416 / 988"
             }
         };
     }

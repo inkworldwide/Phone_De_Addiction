@@ -46,6 +46,25 @@ export const PublicLandingView: React.FC<Props> = ({
 }) => {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [livePractitioners, setLivePractitioners] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const load = () => {
+      api
+        .getPractitioners()
+        .then((list) => {
+          if (mounted && Array.isArray(list)) setLivePractitioners(list);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener('phonedetox_doctors_updated', load);
+    return () => {
+      mounted = false;
+      window.removeEventListener('phonedetox_doctors_updated', load);
+    };
+  }, []);
 
   const heroSlides = [
     {
@@ -621,7 +640,34 @@ export const PublicLandingView: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[
+          {(livePractitioners !== null
+            ? livePractitioners.slice(0, 4).map((p: any, idx: number) => {
+                const rawName = (p.name || p.Name || 'Specialist').trim();
+                const docName = rawName.startsWith('Dr.') ? rawName : `Dr. ${rawName}`;
+                const feeNum = Number(p.consultationFee ?? p.ConsultationFee) || 1500;
+                const colors = ['bg-[#1672B9]', 'bg-indigo-600', 'bg-purple-600', 'bg-[#09234B]'];
+                return {
+                  name: docName,
+                  degree: p.licenseAuthority || 'Verified Clinical Practitioner',
+                  reg: p.licenseNumber || 'Verified RCI / MCI',
+                  specialty: p.specialty || 'Clinical Psychologist',
+                  exp: `${p.yearsOfExperience || 5} Years Exp`,
+                  rating: '4.9 ★',
+                  focus: p.bio || 'Behavioral Addiction & Digital Therapeutics',
+                  fee: `₹${feeNum.toLocaleString('en-IN')} / session`,
+                  avatarBg: colors[idx % colors.length],
+                  initials: docName
+                    .replace(/^Dr\.\s*/i, '')
+                    .split(' ')
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((n: string) => n[0])
+                    .join('')
+                    .toUpperCase(),
+                  photoUrl: p.photoUrl || p.videoIntroUrl || ''
+                };
+              })
+            : [
             {
               name: 'Dr. Ananya Sharma',
               degree: 'M.Phil Clinical Psychology (NIMHANS)',
@@ -632,54 +678,41 @@ export const PublicLandingView: React.FC<Props> = ({
               focus: 'Dopamine Loop Restructuring & Night Curfews',
               fee: '₹1,500 / session',
               avatarBg: 'bg-[#1672B9]',
-              initials: 'AS'
+              initials: 'AS',
+              photoUrl: ''
             },
             {
-              name: 'Dr. Rajesh Kapoor',
+              name: 'Dr. Vikram Kapoor, MD',
               degree: 'M.D. Psychiatry (AIIMS)',
               reg: 'MCI-REG-2012-4410',
-              specialty: 'Adult & Teen Psychiatrist',
+              specialty: 'Psychiatrist',
               exp: '14 Years Exp',
               rating: '4.95 ★',
               focus: 'ADHD, Dual-Diagnosis & Blue-Light Insomnia',
               fee: '₹2,500 / session',
               avatarBg: 'bg-indigo-600',
-              initials: 'RK'
-            },
-            {
-              name: 'Dr. Priya Sharma',
-              degree: 'Ph.D. Counseling Psychology',
-              reg: 'IASP-2016-512',
-              specialty: 'Family & Youth Psychologist',
-              exp: '10 Years Exp',
-              rating: '4.88 ★',
-              focus: 'Parent-Teen Screen Pacts & School Balance',
-              fee: '₹1,800 / session',
-              avatarBg: 'bg-purple-600',
-              initials: 'PS'
-            },
-            {
-              name: 'Dr. Arun Sen',
-              degree: 'M.D. Neuropsychiatry, DNB',
-              reg: 'MCI-REG-2015-7890',
-              specialty: 'Neuropsychiatrist',
-              exp: '11 Years Exp',
-              rating: '4.9 ★',
-              focus: 'Executive Dysfunction & Gaming Escapism',
-              fee: '₹2,200 / session',
-              avatarBg: 'bg-[#09234B]',
-              initials: 'AS'
+              initials: 'VK',
+              photoUrl: ''
             }
-          ].map(doc => (
+          ]
+          ).map(doc => (
             <div 
               key={doc.name}
               className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between space-y-4 group"
             >
               <div className="space-y-3">
                 <div className="flex items-center gap-3.5">
-                  <div className={`w-13 h-13 rounded-2xl ${doc.avatarBg} text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0`}>
-                    {doc.initials}
-                  </div>
+                  {doc.photoUrl ? (
+                    <img
+                      src={doc.photoUrl}
+                      alt={doc.name}
+                      className="w-13 h-13 rounded-2xl object-cover border border-slate-200 shadow-sm shrink-0"
+                    />
+                  ) : (
+                    <div className={`w-13 h-13 rounded-2xl ${doc.avatarBg} text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0`}>
+                      {doc.initials}
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#1672B9] transition-colors">
                       {doc.name}
@@ -699,7 +732,7 @@ export const PublicLandingView: React.FC<Props> = ({
 
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600">
                   <strong className="text-slate-800 block text-[10px] uppercase font-bold text-slate-400">Clinical Focus:</strong>
-                  {doc.focus}
+                  <span className="line-clamp-2">{doc.focus}</span>
                 </div>
               </div>
 

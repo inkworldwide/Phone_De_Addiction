@@ -136,16 +136,21 @@ public class AuthController : ControllerBase
         if (user == null)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("Invalid email or password.", "Invalid email or password."));
 
-        var isUniversalDemoPw = req.Password == "Secret123!";
-        var isSpecificDemoPw = (req.Email.Contains("admin") && req.Password == "Admin@123")
+        var hasCustomPassword = !string.IsNullOrEmpty(user.SecurityStamp) && user.SecurityStamp.StartsWith("PWD_SET_");
+        var isUniversalDemoPw = !hasCustomPassword && req.Password == "Secret123!";
+        var isSpecificDemoPw = !hasCustomPassword && (
+                               (req.Email.Contains("admin") && req.Password == "Admin@123")
                             || (req.Email.Contains("dr.") && req.Password == "Doctor@123")
                             || (req.Email.Contains("parent") && req.Password == "Parent@123")
                             || (req.Email.Contains("aarav") && req.Password == "Child@123")
-                            || (req.Email.Contains("adult") && req.Password == "Adult@123");
+                            || (req.Email.Contains("adult") && req.Password == "Adult@123"));
 
         var isPasswordValid = isUniversalDemoPw || isSpecificDemoPw || BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash);
         if (!isPasswordValid)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("Invalid email or password.", "Invalid email or password."));
+
+        if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
 
         var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
         var token = _jwt.GenerateToken(user, roles);
@@ -176,6 +181,9 @@ public class AuthController : ControllerBase
 
         if (user == null)
             return NotFound(ApiResponse<AuthResponse>.Fail("User account not found."));
+
+        if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
 
         var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
         var token = _jwt.GenerateToken(user, roles);
@@ -230,4 +238,126 @@ public class AuthController : ControllerBase
             TreeGrowthPercent = forest?.CurrentTreeGrowthPercent ?? 0
         }));
     }
+
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateMyProfile([FromBody] UpdateMyProfileRequest req)
+    {
+        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdStr, out var userId))
+            return Unauthorized(ApiResponse<object>.Fail("Invalid authentication session."));
+
+        var user = await _db.Users
+            .Include(u => u.Profile)
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == userId);
+
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("User not found."));
+
+        if (!string.IsNullOrWhiteSpace(req.Email))
+        {
+            var nextEmail = req.Email.Trim().ToLower();
+            if (!string.Equals(nextEmail, user.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                if (await _db.Users.AnyAsync(u => u.Id != userId && u.Email.ToLower() == nextEmail))
+                    return BadRequest(ApiResponse<object>.Fail($"Email '{req.Email}' is already used by another account."));
+                user.Email = nextEmail;
+            }
+        }
+
+        if (req.PhoneNumber != null)
+            user.PhoneNumber = req.PhoneNumber.Trim();
+
+        if (user.Profile == null)
+        {
+            user.Profile = new UserProfile
+            {
+                UserId = user.Id,
+                FirstName = req.FirstName?.Trim() ?? "User",
+                LastName = req.LastName?.Trim() ?? string.Empty,
+                DisplayName = req.DisplayName?.Trim() ?? user.Email
+            };
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(req.FirstName)) user.Profile.FirstName = req.FirstName.Trim();
+            if (req.LastName != null) user.Profile.LastName = req.LastName.Trim();
+            if (!string.IsNullOrWhiteSpace(req.DisplayName))
+            {
+                user.Profile.DisplayName = req.DisplayName.Trim();
+            }
+            else if (!string.IsNullOrWhiteSpace(req.FirstName))
+            {
+                user.Profile.DisplayName = $"{user.Profile.FirstName} {user.Profile.LastName}".Trim();
+            }
+        }
+
+        await _db.SaveChangesAsync();
+
+        var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
+        var token = _jwt.GenerateToken(user, roles);
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            Token = token,
+            UserId = user.Id,
+            user.Email,
+            DisplayName = user.Profile.DisplayName,
+            FirstName = user.Profile.FirstName,
+            LastName = user.Profile.LastName,
+            user.PhoneNumber,
+            Cohort = user.Cohort.ToString(),
+            Roles = roles
+        }, "Account profile & login username updated successfully."));
+    }
+
+    [Authorize]
+    [HttpPut("change-password")]
+    public async Task<ActionResult<ApiResponse<object>>> ChangeMyPassword([FromBody] ChangeMyPasswordRequest req)
+    {
+        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdStr, out var userId))
+            return Unauthorized(ApiResponse<object>.Fail("Invalid authentication session."));
+
+        if (string.IsNullOrWhiteSpace(req.NewPassword) || req.NewPassword.Trim().Length < 6)
+            return BadRequest(ApiResponse<object>.Fail("New password must be at least 6 characters."));
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("User not found."));
+
+        var hasCustomPassword = !string.IsNullOrEmpty(user.SecurityStamp) && user.SecurityStamp.StartsWith("PWD_SET_");
+        var isDemoValid = !hasCustomPassword && (
+            req.CurrentPassword == "Secret123!" ||
+            (user.Email.Contains("admin") && req.CurrentPassword == "Admin@123") ||
+            (user.Email.Contains("dr.") && req.CurrentPassword == "Doctor@123") ||
+            (user.Email.Contains("parent") && req.CurrentPassword == "Parent@123") ||
+            (user.Email.Contains("aarav") && req.CurrentPassword == "Child@123") ||
+            (user.Email.Contains("adult") && req.CurrentPassword == "Adult@123"));
+
+        var isCurrentValid = isDemoValid || BCrypt.Net.BCrypt.Verify(req.CurrentPassword, user.PasswordHash);
+        if (!isCurrentValid)
+            return BadRequest(ApiResponse<object>.Fail("Current password is incorrect."));
+
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword.Trim());
+        user.SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}";
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { UpdatedAtUtc = DateTime.UtcNow }, "Password changed successfully. Use your new password next time you sign in."));
+    }
 }
+
+public record UpdateMyProfileRequest(
+    string? Email,
+    string? DisplayName,
+    string? FirstName,
+    string? LastName,
+    string? PhoneNumber
+);
+
+public record ChangeMyPasswordRequest(
+    string CurrentPassword,
+    string NewPassword
+);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Stethoscope, 
   Calendar, 
@@ -20,15 +20,44 @@ import {
   FileText,
   AlertCircle
 } from 'lucide-react';
-import { UserSession } from '../types';
+import { UserSession, ComputedSlotItem } from '../types';
 import { api, saveSession } from '../api/client';
+import { getBookedSlotsForDoctorDate } from '../api/clinicalWorkflowStore';
+
+const getTodayIso = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const getOffsetDateIso = (offsetDays: number) => {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + offsetDays);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const formatDisplayDate = (dateIso: string) => {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  if (!y || !m || !d) return dateIso;
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+};
 
 export interface DoctorProfile {
   id: string;
+  practitionerUserId?: string;
   name: string;
   qualifications: string;
   licenseNumber: string;
-  specialty: 'Clinical Psychologist' | 'Psychiatrist' | 'Adolescent Counselor' | 'Digital Habit Coach';
+  specialty: string;
   experienceYears: number;
   rating: number;
   reviewCount: number;
@@ -39,6 +68,68 @@ export interface DoctorProfile {
   availableModes: ('Video Telehealth' | 'In-Clinic')[];
   availableSlots: string[];
   avatarBg: string;
+  photoUrl?: string;
+}
+
+const AVATAR_BG_COLORS = [
+  'bg-[#1672B9]',
+  'bg-indigo-600',
+  'bg-[#09234B]',
+  'bg-cyan-700',
+  'bg-purple-600'
+];
+
+const DEFAULT_SLOTS = [
+  'Today, 4:00 PM IST',
+  'Today, 5:30 PM IST',
+  'Tomorrow, 11:00 AM IST',
+  'Tomorrow, 3:30 PM IST'
+];
+
+function mapPractitionerToDoctorProfile(p: any, idx: number): DoctorProfile {
+  const rawName = (p.name || p.Name || 'Specialist').trim();
+  const formattedName = rawName.startsWith('Dr.') ? rawName : `Dr. ${rawName}`;
+  const specialty = (p.specialty || p.Specialty || 'Clinical Psychologist').trim();
+  const license = p.licenseNumber || p.LicenseNumber || 'RCI / MCI Verified';
+  const authority = p.licenseAuthority || p.LicenseAuthority || 'Verified Clinician';
+  const fee = Number(p.consultationFee ?? p.ConsultationFee) || 1500;
+  const languages = Array.isArray(p.languages) && p.languages.length > 0 ? p.languages : ['English', 'Hindi'];
+
+  const rawAvails = Array.isArray(p.availabilities) ? p.availabilities : [];
+  const mappedSlots: string[] =
+    rawAvails.length > 0
+      ? rawAvails.slice(0, 4).map((a: any) => {
+          const day = a.day || a.Day || 'Weekday';
+          const st = a.startTime || a.StartTime || '10:00';
+          return `${day}, ${st} IST`;
+        })
+      : DEFAULT_SLOTS;
+
+  const defaultFocus = specialty.toLowerCase().includes('psychiatr')
+    ? ['Dual-Diagnosis Evaluation', 'Circadian & Sleep Reset', 'Medication & Anxiety Care', 'Impulse Control']
+    : specialty.toLowerCase().includes('child') || specialty.toLowerCase().includes('adolescent')
+    ? ['Family Digital Pacts', 'Teen Screen Balance', 'Academic Focus', 'Emotion Regulation']
+    : ['Dopamine Detox & Urge Surfing', 'Night Phone Curfew', 'CBT Habit Reversal', 'Screen Time Restructuring'];
+
+  return {
+    id: String(p.id || p.Id || `doc-${idx}`),
+    practitionerUserId: p.practitionerUserId || p.PractitionerUserId || p.userId || p.UserId ? String(p.practitionerUserId || p.PractitionerUserId || p.userId || p.UserId) : undefined,
+    name: formattedName,
+    qualifications: `${authority} • Reg: ${license}`,
+    licenseNumber: license,
+    specialty,
+    experienceYears: Number(p.yearsOfExperience ?? p.YearsOfExperience) || 5,
+    rating: 4.9,
+    reviewCount: 48 + idx * 17,
+    languages,
+    bio: p.bio || p.Bio || 'Board-certified behavioral addiction specialist helping patients rebuild healthy digital boundaries.',
+    clinicalFocus: defaultFocus,
+    consultationFee: fee,
+    availableModes: ['Video Telehealth', 'In-Clinic'],
+    availableSlots: mappedSlots.length >= 2 ? mappedSlots : DEFAULT_SLOTS,
+    avatarBg: AVATAR_BG_COLORS[idx % AVATAR_BG_COLORS.length],
+    photoUrl: p.photoUrl || p.PhotoUrl || p.videoIntroUrl || p.VideoIntroUrl || ''
+  };
 }
 
 const DOCTORS_DATA: DoctorProfile[] = [
@@ -138,11 +229,15 @@ interface Props {
     severity: string;
   } | null;
   onBookConsultation: (details: {
+    doctorId?: string;
+    doctorUserId?: string;
     doctorName: string;
     doctorSpecialty: string;
     doctorLicense: string;
     consultationFee: number;
     selectedSlot: string;
+    appointmentDate?: string;
+    appointmentSlotLabel?: string;
   }) => void;
   onAuthSuccess: (session: UserSession) => void;
   onNavigateToRegistration: () => void;
@@ -155,15 +250,131 @@ export const FindDoctorsView: React.FC<Props> = ({
   onAuthSuccess,
   onNavigateToRegistration
 }) => {
+  const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
+  const [loadingDoctors, setLoadingDoctors] = useState<boolean>(true);
+  const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
   const [specialtyFilter, setSpecialtyFilter] = useState<string>('All');
   const [modeFilter, setModeFilter] = useState<string>('All');
-  const [selectedDoctorSlots, setSelectedDoctorSlots] = useState<Record<string, string>>({
-    'doc-1': DOCTORS_DATA[0].availableSlots[0],
-    'doc-2': DOCTORS_DATA[1].availableSlots[0],
-    'doc-3': DOCTORS_DATA[2].availableSlots[0],
-    'doc-4': DOCTORS_DATA[3].availableSlots[0],
-    'doc-5': DOCTORS_DATA[4].availableSlots[0],
-  });
+  const [selectedDoctorDates, setSelectedDoctorDates] = useState<Record<string, string>>({});
+  const [selectedDoctorSlots, setSelectedDoctorSlots] = useState<Record<string, string>>({});
+  const [dateSlotsMap, setDateSlotsMap] = useState<Record<string, {
+    loading: boolean;
+    isDayAvailable: boolean;
+    isDateBlocked: boolean;
+    blockReason?: string;
+    slots: ComputedSlotItem[];
+  }>>({});
+  const [pendingDate, setPendingDate] = useState<string>('');
+  const [pendingSlotLabel, setPendingSlotLabel] = useState<string>('');
+
+  const fetchSlotsForDoctorDate = async (doc: DoctorProfile, dateIso: string) => {
+    const key = `${doc.id}::${dateIso}`;
+    setDateSlotsMap(prev => ({
+      ...prev,
+      [key]: {
+        loading: true,
+        isDayAvailable: true,
+        isDateBlocked: false,
+        slots: prev[key]?.slots || []
+      }
+    }));
+
+    const localBooked = getBookedSlotsForDoctorDate(doc.name, dateIso);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidRegex.test(doc.id)) {
+      const fallbackSlots: ComputedSlotItem[] = doc.availableSlots.map((lbl, i) => ({
+        time: `${10 + i}:00`,
+        label: lbl,
+        status: localBooked.some(b => b.toLowerCase() === lbl.toLowerCase()) ? 'Booked' : 'Available'
+      }));
+      const firstAvail = fallbackSlots.find(s => s.status === 'Available')?.label || '';
+      setDateSlotsMap(prev => ({
+        ...prev,
+        [key]: { loading: false, isDayAvailable: Boolean(firstAvail), isDateBlocked: false, slots: fallbackSlots }
+      }));
+      setSelectedDoctorSlots(prev => ({ ...prev, [doc.id]: firstAvail }));
+      return;
+    }
+
+    try {
+      const res = await api.getPractitionerSlots(doc.id, dateIso);
+      const mergedSlots: ComputedSlotItem[] = (res.slots || []).map((sl: ComputedSlotItem) => {
+        if (
+          sl.status === 'Available' &&
+          localBooked.some(b => b.toLowerCase() === sl.label.toLowerCase())
+        ) {
+          return { ...sl, status: 'Booked', reason: 'Already booked' };
+        }
+        return sl;
+      });
+      const firstOpen = mergedSlots.find(s => s.status === 'Available')?.label || '';
+      setDateSlotsMap(prev => ({
+        ...prev,
+        [key]: {
+          loading: false,
+          isDayAvailable: Boolean(firstOpen) && !res.isDateBlocked,
+          isDateBlocked: Boolean(res.isDateBlocked),
+          blockReason: res.blockReason,
+          slots: mergedSlots
+        }
+      }));
+      setSelectedDoctorSlots(prev => ({
+        ...prev,
+        [doc.id]:
+          mergedSlots.some(s => s.label === prev[doc.id] && s.status === 'Available')
+            ? prev[doc.id]
+            : firstOpen
+      }));
+    } catch {
+      const fallbackSlots: ComputedSlotItem[] = doc.availableSlots.map((lbl, i) => ({
+        time: `${10 + i}:00`,
+        label: lbl,
+        status: localBooked.some(b => b.toLowerCase() === lbl.toLowerCase()) ? 'Booked' : 'Available'
+      }));
+      const firstAvail = fallbackSlots.find(s => s.status === 'Available')?.label || '';
+      setDateSlotsMap(prev => ({
+        ...prev,
+        [key]: { loading: false, isDayAvailable: Boolean(firstAvail), isDateBlocked: false, slots: fallbackSlots }
+      }));
+      setSelectedDoctorSlots(prev => ({ ...prev, [doc.id]: firstAvail }));
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const loadDoctors = async () => {
+      try {
+        const list = await api.getPractitioners();
+        if (!active) return;
+        const mapped = Array.isArray(list)
+          ? list.map((p, idx) => mapPractitionerToDoctorProfile(p, idx))
+          : [];
+        setDoctors(mapped);
+        const today = getTodayIso();
+        const nextDates: Record<string, string> = {};
+        mapped.forEach(d => {
+          nextDates[d.id] = selectedDoctorDates[d.id] || today;
+        });
+        setSelectedDoctorDates(prev => ({ ...nextDates, ...prev }));
+        mapped.forEach(d => {
+          fetchSlotsForDoctorDate(d, selectedDoctorDates[d.id] || today);
+        });
+      } catch {
+        if (!active) return;
+        setDoctors(DOCTORS_DATA);
+      } finally {
+        if (active) setLoadingDoctors(false);
+      }
+    };
+
+    loadDoctors();
+    window.addEventListener('phonedetox_doctors_updated', loadDoctors);
+    return () => {
+      active = false;
+      window.removeEventListener('phonedetox_doctors_updated', loadDoctors);
+    };
+  }, []);
 
   // Auth Intercept Modal State for logged-out visitors
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -184,35 +395,54 @@ export const FindDoctorsView: React.FC<Props> = ({
   const [regCohort, setRegCohort] = useState<'Adult' | 'Parent' | 'Youth'>('Adult');
   const [isRegistering, setIsRegistering] = useState(false);
 
+  const specialtyOptions = [
+    'All',
+    ...Array.from(new Set(doctors.map(d => d.specialty).filter(Boolean)))
+  ];
+
   // Filtered Doctors
-  const filteredDoctors = DOCTORS_DATA.filter(doc => {
+  const filteredDoctors = doctors.filter(doc => {
     if (specialtyFilter !== 'All' && doc.specialty !== specialtyFilter) return false;
     if (modeFilter !== 'All' && !doc.availableModes.includes(modeFilter as any)) return false;
     return true;
   });
+
+  const handleSelectDate = (doctor: DoctorProfile, dateIso: string) => {
+    setSelectedDoctorDates(prev => ({ ...prev, [doctor.id]: dateIso }));
+    fetchSlotsForDoctorDate(doctor, dateIso);
+  };
 
   const handleSelectSlot = (doctorId: string, slot: string) => {
     setSelectedDoctorSlots(prev => ({ ...prev, [doctorId]: slot }));
   };
 
   const handleInitiateBooking = (doctor: DoctorProfile) => {
-    const slot = selectedDoctorSlots[doctor.id] || doctor.availableSlots[0];
+    const dateIso = selectedDoctorDates[doctor.id] || getTodayIso();
+    const slotLabel = selectedDoctorSlots[doctor.id] || '';
+    if (!slotLabel) return;
+    const formattedBookingSlot = `${formatDisplayDate(dateIso)} · ${slotLabel}`;
 
     // If user is already logged in, proceed directly to payment & confirmation
     if (session) {
       onBookConsultation({
+        doctorId: doctor.id,
+        doctorUserId: doctor.practitionerUserId,
         doctorName: doctor.name,
         doctorSpecialty: doctor.specialty,
         doctorLicense: doctor.licenseNumber,
         consultationFee: doctor.consultationFee,
-        selectedSlot: slot
+        selectedSlot: formattedBookingSlot,
+        appointmentDate: dateIso,
+        appointmentSlotLabel: slotLabel
       });
       return;
     }
 
     // If logged out, open the friendly authentication/registration modal
     setPendingDoctor(doctor);
-    setPendingSlot(slot);
+    setPendingSlot(formattedBookingSlot);
+    setPendingDate(dateIso);
+    setPendingSlotLabel(slotLabel);
     setAuthModalOpen(true);
   };
 
@@ -227,11 +457,15 @@ export const FindDoctorsView: React.FC<Props> = ({
 
       if (pendingDoctor) {
         onBookConsultation({
+          doctorId: pendingDoctor.id,
+          doctorUserId: pendingDoctor.practitionerUserId,
           doctorName: pendingDoctor.name,
           doctorSpecialty: pendingDoctor.specialty,
           doctorLicense: pendingDoctor.licenseNumber,
           consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot
+          selectedSlot: pendingSlot,
+          appointmentDate: pendingDate,
+          appointmentSlotLabel: pendingSlotLabel
         });
       }
     } catch (err: any) {
@@ -257,11 +491,15 @@ export const FindDoctorsView: React.FC<Props> = ({
 
       if (pendingDoctor) {
         onBookConsultation({
+          doctorId: pendingDoctor.id,
+          doctorUserId: pendingDoctor.practitionerUserId,
           doctorName: pendingDoctor.name,
           doctorSpecialty: pendingDoctor.specialty,
           doctorLicense: pendingDoctor.licenseNumber,
           consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot
+          selectedSlot: pendingSlot,
+          appointmentDate: pendingDate,
+          appointmentSlotLabel: pendingSlotLabel
         });
       }
     } catch (err: any) {
@@ -311,11 +549,15 @@ export const FindDoctorsView: React.FC<Props> = ({
 
       if (pendingDoctor) {
         onBookConsultation({
+          doctorId: pendingDoctor.id,
+          doctorUserId: pendingDoctor.practitionerUserId,
           doctorName: pendingDoctor.name,
           doctorSpecialty: pendingDoctor.specialty,
           doctorLicense: pendingDoctor.licenseNumber,
           consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot
+          selectedSlot: pendingSlot,
+          appointmentDate: pendingDate,
+          appointmentSlotLabel: pendingSlotLabel
         });
       }
     } catch (err: any) {
@@ -427,13 +669,7 @@ export const FindDoctorsView: React.FC<Props> = ({
           <span className="text-slate-400 mr-2 flex items-center gap-1">
             <Filter className="w-3.5 h-3.5" /> Specialty:
           </span>
-          {[
-            'All',
-            'Clinical Psychologist',
-            'Psychiatrist',
-            'Adolescent Counselor',
-            'Digital Habit Coach'
-          ].map(spec => (
+          {specialtyOptions.map(spec => (
             <button
               key={spec}
               onClick={() => setSpecialtyFilter(spec)}
@@ -443,7 +679,7 @@ export const FindDoctorsView: React.FC<Props> = ({
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {spec === 'All' ? 'All Specialists (5)' : spec}
+              {spec === 'All' ? `All Specialists (${doctors.length})` : spec}
             </button>
           ))}
         </div>
@@ -468,9 +704,20 @@ export const FindDoctorsView: React.FC<Props> = ({
       </div>
 
       {/* 5. Doctor Profile Cards Grid */}
+      {loadingDoctors ? (
+        <div className="py-12 text-center text-sm text-slate-500 font-semibold">
+          Loading verified clinical practitioners...
+        </div>
+      ) : filteredDoctors.length === 0 ? (
+        <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-2 text-sm text-slate-600">
+          <p className="font-bold text-slate-900">No active clinicians match the selected filter.</p>
+          <p className="text-xs text-slate-500">Try selecting &ldquo;All Specialists&rdquo; or checking active clinicians in the Admin Portal.</p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {filteredDoctors.map(doc => {
           const activeSlot = selectedDoctorSlots[doc.id] || doc.availableSlots[0];
+          const showPhoto = Boolean(doc.photoUrl) && !brokenPhotos[doc.id];
 
           return (
             <div 
@@ -481,10 +728,19 @@ export const FindDoctorsView: React.FC<Props> = ({
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-start gap-4">
-                    {/* Doctor Avatar */}
-                    <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${doc.avatarBg} text-white flex items-center justify-center font-black text-xl shadow-md shrink-0`}>
-                      {doc.name.replace('Dr. ', '').split(' ').map(n => n[0]).join('')}
-                    </div>
+                    {/* Doctor Avatar / Uploaded Photo */}
+                    {showPhoto ? (
+                      <img
+                        src={doc.photoUrl}
+                        alt={doc.name}
+                        onError={() => setBrokenPhotos(prev => ({ ...prev, [doc.id]: true }))}
+                        className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border border-slate-200 bg-white shadow-sm shrink-0"
+                      />
+                    ) : (
+                      <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${doc.avatarBg} text-white flex items-center justify-center font-black text-xl shadow-md shrink-0`}>
+                        {doc.name.replace(/^Dr\.\s*/i, '').split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase()}
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -572,52 +828,130 @@ export const FindDoctorsView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Slot Selector & Book CTA */}
-              <div className="pt-4 border-t border-slate-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#186AAB]" /> Select Available Slot:
-                  </span>
-                  <span className="text-[11px] text-[#1672B9] font-semibold">
-                    Instant Confirmation
-                  </span>
-                </div>
+              {/* Date & Live Slot Selector + Book CTA */}
+              {(() => {
+                const dateIso = selectedDoctorDates[doc.id] || getTodayIso();
+                const dateInfo = dateSlotsMap[`${doc.id}::${dateIso}`];
+                const activeSlot = selectedDoctorSlots[doc.id] || '';
+                const todayIso = getTodayIso();
+                const tomorrowIso = getOffsetDateIso(1);
 
-                {/* Slot Pills */}
-                <div className="grid grid-cols-2 gap-2">
-                  {doc.availableSlots.map(slot => {
-                    const isSelected = activeSlot === slot;
-                    return (
-                      <button
-                        key={slot}
-                        onClick={() => handleSelectSlot(doc.id, slot)}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer text-left flex items-center justify-between ${
-                          isSelected
-                            ? 'bg-[#186AAB] text-white shadow-xs font-bold'
-                            : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>{slot}</span>
-                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                return (
+                  <div className="pt-4 border-t border-slate-100 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-[#186AAB]" /> Check Date &amp; Slots:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectDate(doc, todayIso)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer border ${
+                            dateIso === todayIso
+                              ? 'bg-[#09234B] text-white border-[#09234B]'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectDate(doc, tomorrowIso)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer border ${
+                            dateIso === tomorrowIso
+                              ? 'bg-[#09234B] text-white border-[#09234B]'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Tomorrow
+                        </button>
+                        <input
+                          type="date"
+                          min={todayIso}
+                          value={dateIso}
+                          onChange={(e) => handleSelectDate(doc, e.target.value)}
+                          className="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-800 bg-white"
+                        />
+                      </div>
+                    </div>
 
-                {/* Book Consultation Button */}
-                <button
-                  onClick={() => handleInitiateBooking(doc)}
-                  className="w-full medi-btn medi-btn-primary py-3 rounded-2xl flex items-center justify-center gap-2 font-bold cursor-pointer shadow-md hover:shadow-lg transition"
-                >
-                  <Calendar className="w-4 h-4 text-white" />
-                  <span>Book Consultation with {doc.name.split(' ')[0]} {doc.name.split(' ')[1]}</span>
-                  <ArrowRight className="w-4 h-4 text-white ml-1" />
-                </button>
-              </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-600 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-[#186AAB]" />
+                        Slots for <strong className="text-[#09234B]">{formatDisplayDate(dateIso)}</strong>:
+                      </span>
+                      <span className="text-[#1672B9] font-semibold">Instant Confirmation</span>
+                    </div>
+
+                    {dateInfo?.loading ? (
+                      <div className="py-3 text-xs text-slate-500 font-medium">
+                        Checking live slot availability...
+                      </div>
+                    ) : dateInfo?.isDateBlocked ? (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 font-semibold">
+                        Doctor Unavailable on {formatDisplayDate(dateIso)}: {dateInfo.blockReason || 'Date Blocked'}
+                      </div>
+                    ) : !dateInfo || dateInfo.slots.length === 0 ? (
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 font-semibold">
+                        {dateInfo?.blockReason || `No consultation slots available on ${formatDisplayDate(dateIso)}. Please choose another date.`}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
+                        {dateInfo.slots.map(sl => {
+                          const isDisabled = sl.status !== 'Available';
+                          const isSelected = activeSlot === sl.label && !isDisabled;
+                          return (
+                            <button
+                              key={sl.time}
+                              type="button"
+                              disabled={isDisabled}
+                              onClick={() => handleSelectSlot(doc.id, sl.label)}
+                              title={sl.reason || 'Available slot'}
+                              className={`px-3 py-2 rounded-xl text-xs transition text-left flex items-center justify-between gap-1 ${
+                                isSelected
+                                  ? 'bg-[#186AAB] text-white shadow-xs font-bold cursor-pointer'
+                                  : isDisabled
+                                  ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed'
+                                  : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer'
+                              }`}
+                            >
+                              <span>{sl.label}</span>
+                              {isSelected ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                              ) : isDisabled ? (
+                                <span className="text-[9px] font-bold uppercase text-rose-500">
+                                  {sl.status}
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Book Consultation Button */}
+                    <button
+                      type="button"
+                      disabled={!activeSlot}
+                      onClick={() => handleInitiateBooking(doc)}
+                      className="w-full medi-btn medi-btn-primary py-3 rounded-2xl flex items-center justify-center gap-2 font-bold cursor-pointer shadow-md hover:shadow-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Calendar className="w-4 h-4 text-white" />
+                      <span>
+                        {activeSlot
+                          ? `Book Consultation with ${doc.name}`
+                          : 'Select an Available Date & Slot'}
+                      </span>
+                      <ArrowRight className="w-4 h-4 text-white ml-1" />
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
       </div>
+      )}
 
       {/* 6. Authentication / Registration Intercept Modal for Unauthenticated Users */}
       {authModalOpen && pendingDoctor && (

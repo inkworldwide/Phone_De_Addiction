@@ -408,10 +408,70 @@ export function getPatientConsultations(session: UserSession | null): ClinicalCo
   );
 }
 
+export function normalizeDoctorName(name?: string): string {
+  return (name || '')
+    .toLowerCase()
+    .replace(/\bdr\.?\s+/g, '')
+    .replace(/,\s*(md|m\.d\.|mbbs|phd|ph\.d\.|mphil|dnb|ms|m\.s\.|rci)\b.*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function doesConsultationBelongToDoctor(
+  rec: { doctorId?: string; doctorUserId?: string; doctorName?: string },
+  session: UserSession | null,
+  ownPractitionerId?: string
+): boolean {
+  if (!session) return false;
+  const isAdmin = session.roles?.some(
+    (r) => r.toLowerCase() === 'superadmin' || r.toLowerCase() === 'superadministrator'
+  );
+  if (isAdmin) {
+    return true;
+  }
+
+  if (rec.doctorUserId && session.userId && rec.doctorUserId === session.userId) {
+    return true;
+  }
+  if (rec.doctorId && ownPractitionerId && rec.doctorId === ownPractitionerId) {
+    return true;
+  }
+
+  if (rec.doctorUserId && session.userId && rec.doctorUserId !== session.userId) {
+    return false;
+  }
+  if (rec.doctorId && ownPractitionerId && rec.doctorId !== ownPractitionerId) {
+    return false;
+  }
+
+  const recDocNorm = normalizeDoctorName(rec.doctorName);
+  const sessionDocNorm = normalizeDoctorName(session.displayName);
+  return Boolean(recDocNorm && sessionDocNorm && recDocNorm === sessionDocNorm);
+}
+
+export function getClinicianConsultations(
+  session: UserSession | null,
+  ownPractitionerId?: string
+): ClinicalConsultationRecord[] {
+  if (!session) return [];
+  const isAdmin = session.roles?.some(
+    (r) => r.toLowerCase() === 'superadmin' || r.toLowerCase() === 'superadministrator'
+  );
+  const all = getAllConsultations();
+  if (isAdmin) {
+    return all;
+  }
+  return all.filter((c) => doesConsultationBelongToDoctor(c, session, ownPractitionerId));
+}
+
 export function createPaidConsultation(params: {
   session: UserSession | null;
   invoice: MedicalInvoice;
+  doctorId?: string;
+  doctorUserId?: string;
   selectedSlot?: string;
+  appointmentDate?: string;
+  appointmentSlotLabel?: string;
   consultationMode?: 'Video Telehealth' | 'In-Clinic Physical';
   chiefComplaint?: string;
 }): ClinicalConsultationRecord {
@@ -441,7 +501,11 @@ export function createPaidConsultation(params: {
       `Registered & paid consultation with ${params.invoice.doctorName}. Awaiting prescribed screening evaluations before medication/CBT plan.`,
     intakeDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
     appointmentTime: params.selectedSlot || 'Today, Next Available Slot',
+    appointmentDate: params.appointmentDate,
+    appointmentSlotLabel: params.appointmentSlotLabel,
     consultationMode: params.consultationMode || 'Video Telehealth',
+    doctorId: params.doctorId || params.invoice.doctorId,
+    doctorUserId: params.doctorUserId || params.invoice.doctorUserId,
     doctorName: params.invoice.doctorName,
     doctorSpecialty: params.invoice.doctorSpecialty,
     doctorLicense: params.invoice.doctorLicense || 'RCI-ND-2024-884',
@@ -649,4 +713,96 @@ export function updateConsultationSoapNote(
     return { ...rec, soapNote };
   });
   saveAllConsultations(updatedList);
+}
+
+export function getBookedSlotsForDoctorDate(
+  doctorName: string,
+  dateStr: string,
+  excludeConsultationId?: string
+): string[] {
+  const normDoc = (doctorName || '').replace(/^Dr\.\s*/i, '').trim().toLowerCase();
+  return getAllConsultations()
+    .filter((c) => {
+      if (excludeConsultationId && (c.id === excludeConsultationId || c.consultationId === excludeConsultationId)) {
+        return false;
+      }
+      const cDoc = (c.doctorName || '').replace(/^Dr\.\s*/i, '').trim().toLowerCase();
+      return cDoc === normDoc && c.appointmentDate === dateStr && !!c.appointmentSlotLabel;
+    })
+    .map((c) => (c.appointmentSlotLabel || '').trim());
+}
+
+export function rescheduleConsultation(params: {
+  consultationId: string;
+  newDate: string;
+  newSlotLabel: string;
+  newDisplayTime: string;
+  rescheduledBy: string;
+  reason?: string;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (
+      rec.id !== params.consultationId &&
+      rec.consultationId !== params.consultationId &&
+      rec.appointmentId !== params.consultationId
+    ) {
+      return rec;
+    }
+
+    updatedRecord = {
+      ...rec,
+      rescheduledFrom: rec.appointmentTime,
+      appointmentDate: params.newDate,
+      appointmentSlotLabel: params.newSlotLabel,
+      appointmentTime: params.newDisplayTime,
+      rescheduledBy: params.rescheduledBy,
+      rescheduledAt: new Date().toISOString(),
+      rescheduleReason: params.reason?.trim() || undefined
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function removeConsultationsByPatient(email?: string, userId?: string): void {
+  const emailLower = (email || '').trim().toLowerCase();
+  const uid = (userId || '').trim();
+  const all = getAllConsultations();
+  const filtered = all.filter((c) => {
+    const matchEmail = emailLower && (c.patientEmail || '').trim().toLowerCase() === emailLower;
+    const matchId = uid && c.patientUserId === uid;
+    return !matchEmail && !matchId;
+  });
+  if (filtered.length !== all.length) {
+    saveAllConsultations(filtered);
+  }
+}
+
+export function updateConsultationsPatientInfo(params: {
+  email?: string;
+  userId?: string;
+  patientName?: string;
+  patientPhone?: string;
+}): void {
+  const emailLower = (params.email || '').trim().toLowerCase();
+  const uid = (params.userId || '').trim();
+  const all = getAllConsultations();
+  let changed = false;
+  const updated = all.map((c) => {
+    const matchEmail = emailLower && (c.patientEmail || '').trim().toLowerCase() === emailLower;
+    const matchId = uid && c.patientUserId === uid;
+    if (!matchEmail && !matchId) return c;
+    changed = true;
+    return {
+      ...c,
+      patientName: params.patientName || c.patientName,
+      patientPhone: params.patientPhone ?? c.patientPhone
+    };
+  });
+  if (changed) saveAllConsultations(updated);
 }

@@ -157,6 +157,8 @@ export interface MedicalInvoice {
   patientId: string;
   patientPhone: string;
   patientEmail: string;
+  doctorId?: string;
+  doctorUserId?: string;
   doctorName: string;
   doctorSpecialty: string;
   doctorLicense: string;
@@ -199,6 +201,8 @@ export interface MedicalPrescription {
   patientAge: number;
   patientGender: string;
   patientWeight?: string;
+  doctorId?: string;
+  doctorUserId?: string;
   doctorName: string;
   doctorSpecialty: string;
   doctorLicense: string;
@@ -224,6 +228,8 @@ export interface ClinicalDischargeSummary {
   patientAge: number;
   patientGender: string;
   guardianName?: string;
+  doctorId?: string;
+  doctorUserId?: string;
   doctorName: string;
   doctorSpecialty: string;
   doctorLicense: string;
@@ -274,6 +280,8 @@ export interface PaymentDashboardRecord {
   patientAge: number;
   patientCohort: UserCohort;
   patientPhone: string;
+  doctorId?: string;
+  doctorUserId?: string;
   doctorName: string;
   doctorSpecialty: string;
   scheduledTime: string;
@@ -292,6 +300,11 @@ export interface PaymentDashboardRecord {
   workflowStatus?: ConsultationWorkflowStatus;
   prescribedScreenings?: PrescribedScreeningItem[];
   isLiveWorkflow?: boolean;
+  appointmentDate?: string;
+  appointmentSlotLabel?: string;
+  rescheduledFrom?: string;
+  rescheduledBy?: string;
+  rescheduledAt?: string;
 }
 
 export type ConsultationWorkflowStatus =
@@ -347,6 +360,8 @@ export interface ClinicalConsultationRecord {
   intakeDate: string;
   appointmentTime: string;
   consultationMode: 'Video Telehealth' | 'In-Clinic Physical';
+  doctorId?: string;
+  doctorUserId?: string;
   doctorName: string;
   doctorSpecialty: string;
   doctorLicense: string;
@@ -369,5 +384,69 @@ export interface ClinicalConsultationRecord {
   };
   prescription?: MedicalPrescription;
   dischargeSummary?: ClinicalDischargeSummary;
+  appointmentDate?: string;
+  appointmentSlotLabel?: string;
+  rescheduledFrom?: string;
+  rescheduledBy?: string;
+  rescheduledAt?: string;
+  rescheduleReason?: string;
+}
+
+export interface WeeklyDaySchedule {
+  day: string; // Monday..Sunday
+  isActive: boolean;
+  startTime: string; // HH:mm
+  endTime: string;   // HH:mm
+  slotDurationMinutes: number;
+  customSlots: string[];
+}
+
+export interface BlockedScheduleEntry {
+  id: string;
+  date: string; // yyyy-MM-dd
+  slot?: string | null;
+  reason: string;
+  createdAtUtc?: string;
+}
+
+export interface DoctorScheduleConfig {
+  practitionerId: string;
+  weeklyDays: WeeklyDaySchedule[];
+  blockedEntries: BlockedScheduleEntry[];
+}
+
+export interface ComputedSlotItem {
+  time: string;  // HH:mm
+  label: string; // 10:30 AM IST
+  status: 'Available' | 'Blocked' | 'Booked';
+  reason?: string;
+}
+
+export interface DateSlotsResponse {
+  practitionerId: string;
+  date: string;
+  dayOfWeek: string;
+  isDayAvailable: boolean;
+  isDateBlocked: boolean;
+  blockReason?: string;
+  slots: ComputedSlotItem[];
+}
+
+export interface HeaderContentSettings {
+  hoursLabel: string;
+  hoursText: string;
+  complianceText: string;
+  crisisLabel: string;
+  crisisHotline: string;
+  followUsLabel: string;
+  youtubeUrl: string;
+  linkedinUrl: string;
+  xUrl: string;
+  logoUrl: string;
+  logoAlt: string;
+  emailCardLabel: string;
+  emailAddress: string;
+  helplineCardLabel: string;
+  helplineNumber: string;
 }
 

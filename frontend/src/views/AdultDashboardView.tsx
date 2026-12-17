@@ -4,6 +4,7 @@ import { getPatientConsultations, subscribeWorkflowStore } from '../api/clinical
 import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription } from '../types';
 import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download } from 'lucide-react';
 import { PrescriptionModal } from '../components/PrescriptionModal';
+import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
 import { downloadPrescriptionPdf } from '../utils/printDocument';
 
 interface Props {
@@ -34,6 +35,7 @@ export const AdultDashboardView: React.FC<Props> = ({
   );
   const [activeRx, setActiveRx] = useState<MedicalPrescription | null>(null);
   const [rxModalOpen, setRxModalOpen] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget | null>(null);
 
   // Daily Check-In Form State
   const [totalMins, setTotalMins] = useState(85);
@@ -268,27 +270,47 @@ export const AdultDashboardView: React.FC<Props> = ({
                           Schedule: <strong>{cons.appointmentTime}</strong> &bull; {cons.consultationMode}
                         </p>
                       </div>
-                      {cons.prescription && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {cons.workflowStatus !== 'Discharged' && (
                           <button
-                            onClick={() => {
-                              setActiveRx(cons.prescription || null);
-                              setRxModalOpen(true);
-                            }}
-                            className="px-3 py-1 rounded-lg bg-[#09234B] hover:bg-[#123972] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                            type="button"
+                            onClick={() =>
+                              setRescheduleTarget({
+                                consultationId: cons.consultationId,
+                                appointmentId: cons.appointmentId,
+                                patientName: cons.patientName,
+                                doctorName: cons.doctorName,
+                                currentSlot: cons.appointmentTime
+                              })
+                            }
+                            className="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                           >
-                            <Pill className="w-3 h-3 text-[#E5B54A]" />
-                            <span>View &amp; Print Rx</span>
+                            <Calendar className="w-3 h-3" />
+                            <span>Reschedule</span>
                           </button>
-                          <button
-                            onClick={() => cons.prescription && downloadPrescriptionPdf(cons.prescription)}
-                            className="px-3 py-1 rounded-lg bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>Download PDF</span>
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        {cons.prescription && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setActiveRx(cons.prescription || null);
+                                setRxModalOpen(true);
+                              }}
+                              className="px-3 py-1 rounded-lg bg-[#09234B] hover:bg-[#123972] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pill className="w-3 h-3 text-[#E5B54A]" />
+                              <span>View &amp; Print Rx</span>
+                            </button>
+                            <button
+                              onClick={() => cons.prescription && downloadPrescriptionPdf(cons.prescription)}
+                              className="px-3 py-1 rounded-lg bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download PDF</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {cons.prescribedScreenings.length === 0 ? (
@@ -588,6 +610,13 @@ export const AdultDashboardView: React.FC<Props> = ({
         onClose={() => setRxModalOpen(false)}
         prescription={activeRx}
         canEdit={false}
+      />
+
+      <RescheduleModal
+        isOpen={!!rescheduleTarget}
+        onClose={() => setRescheduleTarget(null)}
+        appointment={rescheduleTarget}
+        rescheduledByLabel="Patient"
       />
     </div>
   );

@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { getAllConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
+import { api } from '../api/client';
+import {
+  getAllConsultations,
+  subscribeWorkflowStore,
+  doesConsultationBelongToDoctor,
+  normalizeDoctorName
+} from '../api/clinicalWorkflowStore';
 import { 
   Receipt, 
   CreditCard, 
@@ -40,6 +46,7 @@ import {
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
+import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
 
 interface Props {
   session: UserSession | null;
@@ -509,6 +516,19 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
   ]);
 
   const [workflowConsultations, setWorkflowConsultations] = useState(() => getAllConsultations());
+  const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget | null>(null);
+  const [ownPractitionerId, setOwnPractitionerId] = useState<string | undefined>(undefined);
+
+  // User Role Resolution
+  const isAdmin =
+    session?.roles?.some(r => r === 'SuperAdmin' || r === 'SuperAdministrator') ||
+    session?.cohort === 'Staff';
+  const isDoctor =
+    !isAdmin &&
+    (session?.roles?.some(r => r === 'Psychologist' || r === 'Psychiatrist' || r === 'BehavioralCoach') ||
+      session?.cohort === 'Clinician');
+  const isParent = session?.roles?.some(r => r === 'ParentGuardian') || session?.cohort === 'Parent';
+  const isPatient = !isAdmin && !isDoctor && !isParent;
 
   useEffect(() => {
     const unsub = subscribeWorkflowStore(() => {
@@ -516,6 +536,27 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!isDoctor) {
+      setOwnPractitionerId(undefined);
+      return;
+    }
+    api
+      .getPractitioners()
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        const matched = list.find((p: any) => {
+          const pUserId = p.practitionerUserId || p.PractitionerUserId || p.userId || p.UserId;
+          if (session?.userId && pUserId && String(pUserId) === session.userId) return true;
+          const pNorm = normalizeDoctorName(p.name || p.Name);
+          const sNorm = normalizeDoctorName(session?.displayName);
+          return Boolean(pNorm && sNorm && pNorm === sNorm);
+        });
+        setOwnPractitionerId(matched ? String(matched.id || matched.Id) : undefined);
+      })
+      .catch(() => {});
+  }, [isDoctor, session?.userId, session?.displayName]);
 
   const [statusFilter, setStatusFilter] = useState<'All' | AppointmentPaymentStatus>('All');
   const [methodFilter, setMethodFilter] = useState<'All' | PaymentMethodType>('All');
@@ -532,6 +573,8 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
         patientAge: wc.patientAge,
         patientCohort: wc.cohort,
         patientPhone: wc.patientPhone,
+        doctorId: wc.doctorId,
+        doctorUserId: wc.doctorUserId,
         doctorName: wc.doctorName,
         doctorSpecialty: wc.doctorSpecialty,
         scheduledTime: wc.appointmentTime,
@@ -571,13 +614,19 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
           status: 'PAID'
         },
         prescription: wc.prescription,
-        dischargeSummary: wc.dischargeSummary
+        dischargeSummary: wc.dischargeSummary,
+        appointmentDate: wc.appointmentDate,
+        appointmentSlotLabel: wc.appointmentSlotLabel,
+        rescheduledFrom: wc.rescheduledFrom,
+        rescheduledBy: wc.rescheduledBy,
+        rescheduledAt: wc.rescheduledAt
       })),
     ...records.map(r => {
       const matchedWc = workflowConsultations.find(wc => wc.invoiceNumber === r.invoiceNumber);
       return matchedWc
         ? {
             ...r,
+            scheduledTime: matchedWc.appointmentTime || r.scheduledTime,
             status:
               matchedWc.workflowStatus === 'Medicine Prescribed' ||
               matchedWc.workflowStatus === 'Discharged'
@@ -587,7 +636,12 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
             prescribedScreenings: matchedWc.prescribedScreenings,
             isLiveWorkflow: true,
             prescription: matchedWc.prescription || r.prescription,
-            dischargeSummary: matchedWc.dischargeSummary || r.dischargeSummary
+            dischargeSummary: matchedWc.dischargeSummary || r.dischargeSummary,
+            appointmentDate: matchedWc.appointmentDate || r.appointmentDate,
+            appointmentSlotLabel: matchedWc.appointmentSlotLabel || r.appointmentSlotLabel,
+            rescheduledFrom: matchedWc.rescheduledFrom || r.rescheduledFrom,
+            rescheduledBy: matchedWc.rescheduledBy || r.rescheduledBy,
+            rescheduledAt: matchedWc.rescheduledAt || r.rescheduledAt
           }
         : r;
     })
@@ -636,32 +690,14 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     alert(`Appointment cancelled. 100% full refund of ₹${records.find(r => r.id === recordId)?.amount} initiated under reference: ${refNum}. Reversed back to original payment gateway.`);
   };
 
-  // User Role Resolution
-  const isAdmin = session?.roles?.some(r => r === 'SuperAdmin' || r === 'SuperAdministrator') || session?.cohort === 'Staff';
-  const isDoctor = session?.roles?.some(r => r === 'Psychologist' || r === 'Psychiatrist' || r === 'BehavioralCoach') || session?.cohort === 'Clinician';
-  const isParent = session?.roles?.some(r => r === 'ParentGuardian') || session?.cohort === 'Parent';
-  const isPatient = !isAdmin && !isDoctor && !isParent;
-
   // Role-Scoped Records Filtering
   const scopedRecords = mergedRecords.filter(r => {
     // 1. Super Admin sees ALL records
     if (isAdmin) return true;
 
-    // 2. Doctor / Clinician sees only their assigned patient appointments
+    // 2. Doctor / Clinician sees strictly only consultations assigned to that doctor
     if (isDoctor) {
-      const docName = r.doctorName.toLowerCase();
-      const userDisplay = (session?.displayName || '').toLowerCase();
-      const userEmail = (session?.email || '').toLowerCase();
-      if (userDisplay.includes('ananya') || userEmail.includes('ananya') || (userDisplay.includes('sharma') && !userDisplay.includes('priya'))) {
-        return docName.includes('ananya');
-      }
-      if (userDisplay.includes('priya') || userEmail.includes('priya')) {
-        return docName.includes('priya');
-      }
-      if (userDisplay.includes('kapoor') || userEmail.includes('kapoor')) {
-        return docName.includes('kapoor');
-      }
-      return docName.includes(userDisplay) || userDisplay.includes(docName);
+      return doesConsultationBelongToDoctor(r, session, ownPractitionerId);
     }
 
     // 3. Parent / Guardian sees their family / child's consultations
@@ -1018,9 +1054,14 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                       {/* Schedule */}
                       <td className="py-4 px-3">
                         <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{rec.scheduledTime}</span>
                         </div>
+                        {rec.rescheduledFrom && (
+                          <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                            Rescheduled ({rec.rescheduledBy || 'Updated'}) from {rec.rescheduledFrom}
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                           {rec.consultationMode.includes('Video') ? (
                             <span className="text-indigo-600 font-semibold flex items-center gap-1">
@@ -1273,7 +1314,28 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                             )}
                           </button>
 
-                          {/* 4. Tax Invoice */}
+                          {/* 4. Reschedule Slot (Patient, Doctor or Admin) */}
+                          {rec.status !== 'Cancelled & Refunded' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRescheduleTarget({
+                                  consultationId: rec.appointmentId,
+                                  appointmentId: rec.id,
+                                  patientName: rec.patientName,
+                                  doctorName: rec.doctorName,
+                                  currentSlot: rec.scheduledTime
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold rounded-xl transition cursor-pointer text-xs"
+                              title="Reschedule consultation date and slot"
+                            >
+                              <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Reschedule</span>
+                            </button>
+                          )}
+
+                          {/* 5. Tax Invoice */}
                           <button
                             onClick={() => onOpenInvoice(rec.invoice)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl transition cursor-pointer text-xs"
@@ -1353,6 +1415,30 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
         summary={activeDischargeSummary}
       />
 
+      {/* Reschedule Booked Appointment Modal */}
+      <RescheduleModal
+        isOpen={!!rescheduleTarget}
+        onClose={() => setRescheduleTarget(null)}
+        appointment={rescheduleTarget}
+        rescheduledByLabel={isAdmin ? 'Admin' : isDoctor ? 'Doctor' : 'Patient'}
+        onSuccess={({ newDisplayTime, newDate, newSlotLabel }) => {
+          if (!rescheduleTarget) return;
+          setRecords(prev =>
+            prev.map(r =>
+              r.appointmentId === rescheduleTarget.consultationId || r.id === rescheduleTarget.appointmentId
+                ? {
+                    ...r,
+                    rescheduledFrom: r.scheduledTime,
+                    scheduledTime: newDisplayTime,
+                    appointmentDate: newDate,
+                    appointmentSlotLabel: newSlotLabel,
+                    rescheduledBy: isAdmin ? 'Admin' : isDoctor ? 'Doctor' : 'Patient'
+                  }
+                : r
+            )
+          );
+        }}
+      />
     </div>
   );
 };

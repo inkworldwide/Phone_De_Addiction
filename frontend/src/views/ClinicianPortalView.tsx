@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import {
-  getAllConsultations,
+  getClinicianConsultations,
+  normalizeDoctorName,
   prescribeScreeningsForConsultation,
   removePrescribedScreening,
   saveConsultationPrescription,
@@ -43,6 +44,8 @@ import {
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
+import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
+import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
 
 interface Props {
   session?: UserSession | null;
@@ -292,12 +295,33 @@ export const ClinicianPortalView: React.FC<Props> = ({
         r === 'SuperAdministrator'
     ) || session?.cohort === 'Clinician';
 
-  // Live Consultations from shared workflow store
+  const [practitionersList, setPractitionersList] = useState<any[]>([]);
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget | null>(null);
+
+  useEffect(() => {
+    api
+      .getPractitioners()
+      .then((list) => {
+        if (Array.isArray(list)) setPractitionersList(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  const matchedOwnPractitioner = practitionersList.find((p) => {
+    const pUserId = p.practitionerUserId || p.PractitionerUserId || p.userId || p.UserId;
+    if (session?.userId && pUserId && String(pUserId) === session.userId) return true;
+    const pNorm = normalizeDoctorName(p.name || p.Name);
+    const sNorm = normalizeDoctorName(session?.displayName);
+    return Boolean(pNorm && sNorm && pNorm === sNorm);
+  });
+
+  // Live Consultations from shared workflow store, strictly isolated to logged-in clinician
   const [patientCases, setPatientCases] = useState<ClinicalConsultationRecord[]>(() =>
-    getAllConsultations()
+    getClinicianConsultations(session || null)
   );
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
-    () => getAllConsultations()[0]?.id || ''
+    () => getClinicianConsultations(session || null)[0]?.id || ''
   );
   const [filterCohort, setFilterCohort] = useState<string>('All');
   const [filterWorkflow, setFilterWorkflow] = useState<string>('All');
@@ -310,10 +334,16 @@ export const ClinicianPortalView: React.FC<Props> = ({
   const [screenerNote, setScreenerNote] = useState('');
 
   useEffect(() => {
-    const unsub = subscribeWorkflowStore(() => {
-      const updated = getAllConsultations();
+    const refreshCases = () => {
+      const updated = getClinicianConsultations(session || null, matchedOwnPractitioner?.id);
       setPatientCases(updated);
-    });
+    };
+    refreshCases();
+    const unsub = subscribeWorkflowStore(refreshCases);
+    return unsub;
+  }, [session?.userId, session?.displayName, session?.roles, matchedOwnPractitioner?.id]);
+
+  useEffect(() => {
     api
       .getAssessments()
       .then((list) => {
@@ -324,7 +354,6 @@ export const ClinicianPortalView: React.FC<Props> = ({
       .catch(() => {
         // Fallback already populated
       });
-    return unsub;
   }, []);
 
   const activeCase = patientCases.find((c) => c.id === selectedPatientId) || patientCases[0];
@@ -701,12 +730,12 @@ export const ClinicianPortalView: React.FC<Props> = ({
     );
   }
 
-  if (!activeCase) return null;
-
-  const completedScreenings = activeCase.prescribedScreenings.filter(
+  const completedScreenings = (activeCase?.prescribedScreenings || []).filter(
     (s) => s.status === 'Completed'
   );
-  const pendingScreenings = activeCase.prescribedScreenings.filter((s) => s.status === 'Pending');
+  const pendingScreenings = (activeCase?.prescribedScreenings || []).filter(
+    (s) => s.status === 'Pending'
+  );
 
   const getWorkflowBadgeStyle = (status: ClinicalConsultationRecord['workflowStatus']) => {
     switch (status) {
@@ -750,13 +779,30 @@ export const ClinicianPortalView: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="bg-white/10 rounded-2xl px-4 py-2.5 border border-white/15 text-xs text-white shrink-0">
-            <span className="text-[10px] uppercase font-bold text-cyan-300 block">
-              Logged in as Clinician:
-            </span>
-            <strong className="text-sm font-bold text-white">
-              {session?.displayName || 'Dr. Ananya Sharma'}
-            </strong>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (!matchedOwnPractitioner?.id) {
+                  showToast('Loading practitioner profile schedule...', 'info');
+                  return;
+                }
+                setIsScheduleModalOpen(true);
+              }}
+              className="px-4 py-2.5 rounded-2xl bg-[#E5B54A] hover:bg-[#d4a539] text-[#09234B] font-black text-xs flex items-center gap-2 cursor-pointer shadow-md transition"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>My Weekly Slots &amp; Block Dates</span>
+            </button>
+
+            <div className="bg-white/10 rounded-2xl px-4 py-2.5 border border-white/15 text-xs text-white shrink-0">
+              <span className="text-[10px] uppercase font-bold text-cyan-300 block">
+                Logged in as Clinician:
+              </span>
+              <strong className="text-sm font-bold text-white">
+                {session?.displayName || 'Dr. Ananya Sharma'}
+              </strong>
+            </div>
           </div>
         </div>
       </div>
@@ -825,7 +871,7 @@ export const ClinicianPortalView: React.FC<Props> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {filteredPatients.map((c) => {
-              const isSelected = c.id === activeCase.id;
+              const isSelected = c.id === activeCase?.id;
               const doneCount = c.prescribedScreenings.filter((s) => s.status === 'Completed').length;
               const totalCount = c.prescribedScreenings.length;
 
@@ -890,6 +936,35 @@ export const ClinicianPortalView: React.FC<Props> = ({
           </div>
         </div>
 
+        {!activeCase ? (
+          <div className="bg-white rounded-3xl border border-slate-200 p-10 sm:p-14 text-center shadow-sm space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#EAF3FC] text-[#1672B9] border border-[#1672B9]/20 flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-8 h-8" />
+            </div>
+            <div className="space-y-1.5 max-w-lg mx-auto">
+              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 font-['Raleway']">
+                No Assigned Patients Yet
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Under strict HIPAA &amp; India DPDP doctor–patient isolation, your EMR workspace displays only patients who have registered and booked a paid consultation directly with{' '}
+                <strong className="text-[#09234B]">{session?.displayName || 'your clinician profile'}</strong>.
+              </p>
+            </div>
+            {matchedOwnPractitioner?.id && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsScheduleModalOpen(true)}
+                  className="px-5 py-2.5 rounded-2xl bg-[#09234B] hover:bg-[#1672B9] text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer transition shadow-sm"
+                >
+                  <Calendar className="w-4 h-4 text-[#E5B54A]" />
+                  <span>Configure My Weekly Slots &amp; Block Dates</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {/* 2. ACTIVE CONSULTATION HEADER & QUICK ACTIONS */}
         <div className="bg-gradient-to-r from-[#09234B] to-[#1672B9] text-white rounded-3xl p-6 sm:p-8 shadow-xl space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -937,6 +1012,11 @@ export const ClinicianPortalView: React.FC<Props> = ({
                 Invoice &amp; Schedule
               </span>
               <div className="text-sm font-black text-white">{activeCase.appointmentTime}</div>
+              {activeCase.rescheduledFrom && (
+                <div className="text-[10px] text-[#E5B54A] font-semibold">
+                  Rescheduled ({activeCase.rescheduledBy || 'Clinician'})
+                </div>
+              )}
               <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/15 text-white text-[11px] font-mono">
                 {activeCase.invoiceNumber}
               </span>
@@ -978,6 +1058,23 @@ export const ClinicianPortalView: React.FC<Props> = ({
             >
               <FileCheck2 className="w-4 h-4 text-emerald-300" />
               <span>Discharge Summary</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setRescheduleTarget({
+                  consultationId: activeCase.consultationId,
+                  appointmentId: activeCase.appointmentId,
+                  patientName: activeCase.patientName,
+                  doctorName: activeCase.doctorName,
+                  currentSlot: activeCase.appointmentTime
+                })
+              }
+              className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold transition border border-white/20 flex items-center gap-1.5 cursor-pointer text-xs"
+            >
+              <Calendar className="w-4 h-4 text-[#E5B54A]" />
+              <span>Reschedule Slot</span>
             </button>
 
             <button
@@ -1747,6 +1844,8 @@ export const ClinicianPortalView: React.FC<Props> = ({
             </div>
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* Non-Blocking Toast Notifications */}
@@ -1782,8 +1881,10 @@ export const ClinicianPortalView: React.FC<Props> = ({
         onSavePrescription={(updatedRx) => {
           setActivePrescription(updatedRx);
           setPatientMedications(updatedRx.medications);
-          saveConsultationPrescription(activeCase.consultationId, updatedRx);
-          showToast(`Official E-Prescription for ${activeCase.patientName} updated and signed.`);
+          if (activeCase) {
+            saveConsultationPrescription(activeCase.consultationId, updatedRx);
+            showToast(`Official E-Prescription for ${activeCase.patientName} updated and signed.`);
+          }
         }}
       />
 
@@ -1792,6 +1893,24 @@ export const ClinicianPortalView: React.FC<Props> = ({
         isOpen={isDischargeModalOpen}
         onClose={() => setIsDischargeModalOpen(false)}
         summary={activeDischargeSummary}
+      />
+
+      {/* Clinician Weekly Schedule & Block Slots Modal */}
+      <DoctorScheduleModal
+        isOpen={isScheduleModalOpen}
+        onClose={() => setIsScheduleModalOpen(false)}
+        practitionerId={matchedOwnPractitioner?.id || ''}
+        practitionerName={matchedOwnPractitioner?.name || session?.displayName || 'Clinician'}
+        onScheduleSaved={() => showToast('Weekly slots & blocked dates updated cleanly.')}
+      />
+
+      {/* Reschedule Patient Consultation Modal */}
+      <RescheduleModal
+        isOpen={!!rescheduleTarget}
+        onClose={() => setRescheduleTarget(null)}
+        appointment={rescheduleTarget}
+        rescheduledByLabel="Doctor"
+        onSuccess={() => showToast('Appointment slot rescheduled successfully.')}
       />
     </div>
   );

@@ -106,6 +106,7 @@ using (var scope = app.Services.CreateScope())
     try
     {
         db.Database.EnsureCreated();
+        db.Database.ExecuteSqlRaw(@"ALTER TABLE ""Practitioners"" ADD COLUMN IF NOT EXISTS ""CustomSpecialty"" text;");
         DbSeeder.SeedAsync(db).GetAwaiter().GetResult();
         Console.WriteLine("[INFO] Database verified and seed data initialized successfully.");
     }

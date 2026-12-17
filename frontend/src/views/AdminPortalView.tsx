@@ -39,16 +39,36 @@ import {
   ToggleLeft,
   ToggleRight,
   Settings2,
-  Pill
+  Pill,
+  Upload,
+  Camera,
+  Calendar,
+  Power
 } from 'lucide-react';
-import { PlatformVisibilitySettings, ClinicalConsultationRecord, MedicalPrescription } from '../types';
-import { getStoredPlatformVisibility, savePlatformVisibility, defaultVisibilitySettings } from '../api/client';
-import { getAllConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
+import { PlatformVisibilitySettings, ClinicalConsultationRecord, MedicalPrescription, HeaderContentSettings } from '../types';
+import {
+  getStoredPlatformVisibility,
+  savePlatformVisibility,
+  defaultVisibilitySettings,
+  getStoredClinicalSpecialties,
+  saveStoredClinicalSpecialties,
+  defaultHeaderContent,
+  getStoredHeaderContent,
+  normalizeHeaderContent,
+  saveHeaderContent
+} from '../api/client';
+import {
+  getAllConsultations,
+  removeConsultationsByPatient,
+  subscribeWorkflowStore,
+  updateConsultationsPatientInfo
+} from '../api/clinicalWorkflowStore';
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
+import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 
 export const AdminPortalView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'hero' | 'sections' | 'blog' | 'doctors' | 'screeners' | 'audit' | 'visibility'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'audit' | 'visibility'>('overview');
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -70,9 +90,31 @@ export const AdminPortalView: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
 
-  // Master Data: Clinicians & Screeners
+  // Master Data: Clinicians, Patients, Specialties & Screeners
   const [cliniciansList, setCliniciansList] = useState<any[]>([]);
+  const [clinicianSearch, setClinicianSearch] = useState('');
+  const [clinicianStatusFilter, setClinicianStatusFilter] = useState<'All' | 'Active' | 'Disabled'>('All');
+  const [viewingDoctor, setViewingDoctor] = useState<any | null>(null);
+
+  const [patientsList, setPatientsList] = useState<any[]>([]);
+  const [patientSearch, setPatientSearch] = useState('');
+  const [patientCohortFilter, setPatientCohortFilter] = useState<string>('All');
+  const [patientStatusFilter, setPatientStatusFilter] = useState<'All' | 'Active' | 'Disabled'>('All');
+  const [viewingPatient, setViewingPatient] = useState<any | null>(null);
+  const [loadingPatientDetail, setLoadingPatientDetail] = useState(false);
+  const [editingPatient, setEditingPatient] = useState<any | null>(null);
+  const [isPatientModalOpen, setIsPatientModalOpen] = useState(false);
+  const [savingPatient, setSavingPatient] = useState(false);
+  const [patientSaveError, setPatientSaveError] = useState<string | null>(null);
+
+  const [specialtiesList, setSpecialtiesList] = useState<string[]>(() => getStoredClinicalSpecialties());
   const [assessmentsList, setAssessmentsList] = useState<any[]>([]);
+  const [specialtyActionMode, setSpecialtyActionMode] = useState<'none' | 'add' | 'edit'>('none');
+  const [specialtyDraftInput, setSpecialtyDraftInput] = useState('');
+  const [isSpecialtyManagerOpen, setIsSpecialtyManagerOpen] = useState(false);
+  const [newSpecialtyName, setNewSpecialtyName] = useState('');
+  const [editingSpecialtyOriginal, setEditingSpecialtyOriginal] = useState<string | null>(null);
+  const [editingSpecialtyValue, setEditingSpecialtyValue] = useState('');
 
   // CMS Content State
   const [cmsContent, setCmsContent] = useState<any>({
@@ -82,7 +124,8 @@ export const AdminPortalView: React.FC = () => {
     aboutSection: {},
     factCounters: [],
     blogArticles: [],
-    crisisHelpdesk: {}
+    crisisHelpdesk: {},
+    headerConfig: getStoredHeaderContent()
   });
 
   // Modal / Editing States
@@ -97,6 +140,9 @@ export const AdminPortalView: React.FC = () => {
 
   const [editingDoctor, setEditingDoctor] = useState<any | null>(null);
   const [isDoctorModalOpen, setIsDoctorModalOpen] = useState(false);
+  const [savingDoctor, setSavingDoctor] = useState(false);
+  const [doctorSaveError, setDoctorSaveError] = useState<string | null>(null);
+  const [scheduleDoctorTarget, setScheduleDoctorTarget] = useState<{ id: string; name: string } | null>(null);
 
   const [editingAssessment, setEditingAssessment] = useState<any | null>(null);
   const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false);
@@ -131,7 +177,7 @@ export const AdminPortalView: React.FC = () => {
   const loadAllAdminData = async () => {
     setLoading(true);
     try {
-      const [ov, esc, scrs, pclin, logs, cms, docs, tests] = await Promise.all([
+      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats] = await Promise.all([
         api.getAdminOverview().catch(() => null),
         api.getAdminEscalations().catch(() => []),
         api.getScreeningSubmissions().catch(() => []),
@@ -139,7 +185,9 @@ export const AdminPortalView: React.FC = () => {
         api.getAuditLogs().catch(() => []),
         api.getCmsContent().catch(() => null),
         api.getAllCliniciansAdmin().catch(() => []),
-        api.getAllAssessmentsAdmin().catch(() => [])
+        api.getAllAssessmentsAdmin().catch(() => []),
+        api.getSpecialties().catch(() => null),
+        api.getAllPatientsAdmin().catch(() => [])
       ]);
 
       if (ov) setOverview(ov);
@@ -149,9 +197,22 @@ export const AdminPortalView: React.FC = () => {
       if (logs) setAuditLogs(logs);
       if (docs) setCliniciansList(docs);
       if (tests) setAssessmentsList(tests);
+      if (pats) setPatientsList(pats);
+
+      const baseSpecs = Array.isArray(specs) && specs.length > 0 ? specs : getStoredClinicalSpecialties();
+      const docSpecs = (Array.isArray(docs) ? docs : [])
+        .map((d: any) => (d.specialty || '').trim())
+        .filter((s: string) => s.length > 0);
+      const mergedSpecs = Array.from(new Set([...baseSpecs, ...docSpecs]));
+      if (mergedSpecs.length > 0) {
+        setSpecialtiesList(mergedSpecs);
+        saveStoredClinicalSpecialties(mergedSpecs);
+      }
 
       if (cms) {
         // Normalize keys (C# PascalCase to lowercase/camelCase if needed)
+        const normalizedHeader = normalizeHeaderContent(cms);
+        saveHeaderContent(normalizedHeader);
         const normalized = {
           heroSlides: cms.heroSlides || cms.HeroSlides || [],
           promoCards: cms.promoCards || cms.PromoCards || [],
@@ -159,7 +220,8 @@ export const AdminPortalView: React.FC = () => {
           aboutSection: cms.aboutSection || cms.AboutSection || {},
           factCounters: cms.factCounters || cms.FactCounters || [],
           blogArticles: cms.blogArticles || cms.BlogArticles || [],
-          crisisHelpdesk: cms.crisisHelpdesk || cms.CrisisHelpdesk || {}
+          crisisHelpdesk: cms.crisisHelpdesk || cms.CrisisHelpdesk || {},
+          headerConfig: normalizedHeader
         };
         setCmsContent(normalized);
       }
@@ -178,12 +240,83 @@ export const AdminPortalView: React.FC = () => {
   // -------------------------------------------------------------
   // CMS Persist & Reset Actions
   // -------------------------------------------------------------
+  const updateHeaderDraft = (patch: Partial<HeaderContentSettings>) => {
+    setCmsContent((prev: any) => ({
+      ...prev,
+      headerConfig: {
+        ...defaultHeaderContent,
+        ...(prev.headerConfig || {}),
+        ...patch
+      }
+    }));
+  };
+
+  const handleHeaderLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please upload a valid image file (PNG, JPG, WebP, SVG).');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      if (file.type === 'image/svg+xml') {
+        updateHeaderDraft({ logoUrl: dataUrl });
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 480;
+        const maxHeight = 160;
+        const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const outputType = file.type === 'image/png' || file.type === 'image/webp' ? 'image/png' : 'image/jpeg';
+          updateHeaderDraft({ logoUrl: canvas.toDataURL(outputType, 0.9) });
+        } else {
+          updateHeaderDraft({ logoUrl: dataUrl });
+        }
+      };
+      img.onerror = () => updateHeaderDraft({ logoUrl: dataUrl });
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSaveCms = async (updatedContent = cmsContent) => {
     setSavingCms(true);
     try {
-      await api.updateCmsContent(updatedContent);
-      showToast('✓ CMS Content successfully published to live website!');
-      setCmsContent({ ...updatedContent });
+      const hdr: HeaderContentSettings = {
+        ...defaultHeaderContent,
+        ...(updatedContent.headerConfig || {})
+      };
+      const payload = {
+        ...updatedContent,
+        headerConfig: hdr,
+        crisisHelpdesk: {
+          ...(updatedContent.crisisHelpdesk || {}),
+          operatingHours: hdr.hoursText,
+          complianceBadge: hdr.complianceText,
+          crisisHotline: `${hdr.crisisLabel} ${hdr.crisisHotline}`.trim(),
+          email: hdr.emailAddress,
+          phone: hdr.helplineNumber
+        }
+      };
+      await api.updateCmsContent(payload);
+      saveHeaderContent(hdr);
+      showToast('✓ Header & CMS Content successfully published to live website!');
+      setCmsContent({ ...payload });
     } catch (err: any) {
       alert(err.message || 'Error saving CMS content');
     } finally {
@@ -197,6 +330,8 @@ export const AdminPortalView: React.FC = () => {
     try {
       const reset = await api.resetCmsContent();
       if (reset) {
+        const resetHeader = normalizeHeaderContent(reset);
+        saveHeaderContent(resetHeader);
         setCmsContent({
           heroSlides: reset.heroSlides || reset.HeroSlides || [],
           promoCards: reset.promoCards || reset.PromoCards || [],
@@ -204,7 +339,8 @@ export const AdminPortalView: React.FC = () => {
           aboutSection: reset.aboutSection || reset.AboutSection || {},
           factCounters: reset.factCounters || reset.FactCounters || [],
           blogArticles: reset.blogArticles || reset.BlogArticles || [],
-          crisisHelpdesk: reset.crisisHelpdesk || reset.CrisisHelpdesk || {}
+          crisisHelpdesk: reset.crisisHelpdesk || reset.CrisisHelpdesk || {},
+          headerConfig: resetHeader
         });
       }
       showToast('✓ Site content restored to default clinical copy.');
@@ -216,23 +352,164 @@ export const AdminPortalView: React.FC = () => {
   };
 
   // -------------------------------------------------------------
-  // Clinicians Management
+  // Clinical Specialties & Clinicians Management
   // -------------------------------------------------------------
+  const persistSpecialtiesList = async (nextList: string[]) => {
+    const cleaned = Array.from(
+      new Set(nextList.map(s => s.trim()).filter(s => s.length > 0))
+    );
+    if (cleaned.length === 0) return;
+    setSpecialtiesList(cleaned);
+    saveStoredClinicalSpecialties(cleaned);
+    try {
+      await api.updateSpecialties(cleaned);
+    } catch {
+      // keep local list intact if backend sync is offline
+    }
+  };
+
+  const handleInlineSpecialtySave = async () => {
+    const trimmed = specialtyDraftInput.trim();
+    if (!trimmed) return;
+
+    if (specialtyActionMode === 'add') {
+      const exists = specialtiesList.some(s => s.toLowerCase() === trimmed.toLowerCase());
+      const targetName = exists
+        ? specialtiesList.find(s => s.toLowerCase() === trimmed.toLowerCase()) || trimmed
+        : trimmed;
+      if (!exists) {
+        await persistSpecialtiesList([...specialtiesList, targetName]);
+        showToast(`✓ Clinical specialty "${targetName}" added.`);
+      }
+      if (editingDoctor) {
+        setEditingDoctor({ ...editingDoctor, specialty: targetName });
+      }
+    } else if (specialtyActionMode === 'edit' && editingDoctor) {
+      const oldName = editingDoctor.specialty || specialtiesList[0];
+      const nextList = specialtiesList.map(s => (s === oldName ? trimmed : s));
+      if (!nextList.includes(trimmed)) nextList.push(trimmed);
+      await persistSpecialtiesList(nextList);
+      setEditingDoctor({ ...editingDoctor, specialty: trimmed });
+      setCliniciansList(prev =>
+        prev.map((d: any) => (d.specialty === oldName ? { ...d, specialty: trimmed } : d))
+      );
+      showToast(`✓ Specialty renamed to "${trimmed}".`);
+    }
+
+    setSpecialtyActionMode('none');
+    setSpecialtyDraftInput('');
+  };
+
+  const handleAddMasterSpecialty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newSpecialtyName.trim();
+    if (!trimmed) return;
+    if (specialtiesList.some(s => s.toLowerCase() === trimmed.toLowerCase())) {
+      showToast(`Specialty "${trimmed}" already exists.`);
+      return;
+    }
+    await persistSpecialtiesList([...specialtiesList, trimmed]);
+    setNewSpecialtyName('');
+    showToast(`✓ Added specialty "${trimmed}".`);
+  };
+
+  const handleSaveMasterSpecialtyRename = async (oldName: string) => {
+    const trimmed = editingSpecialtyValue.trim();
+    if (!trimmed) return;
+    const nextList = specialtiesList.map(s => (s === oldName ? trimmed : s));
+    await persistSpecialtiesList(nextList);
+    if (editingDoctor && editingDoctor.specialty === oldName) {
+      setEditingDoctor({ ...editingDoctor, specialty: trimmed });
+    }
+    setCliniciansList(prev =>
+      prev.map((d: any) => (d.specialty === oldName ? { ...d, specialty: trimmed } : d))
+    );
+    setEditingSpecialtyOriginal(null);
+    setEditingSpecialtyValue('');
+    showToast(`✓ Renamed "${oldName}" to "${trimmed}".`);
+  };
+
+  const handleDeleteMasterSpecialty = async (target: string) => {
+    if (specialtiesList.length <= 1) {
+      alert('At least one clinical specialty must remain.');
+      return;
+    }
+    const nextList = specialtiesList.filter(s => s !== target);
+    await persistSpecialtiesList(nextList);
+    if (editingDoctor && editingDoctor.specialty === target) {
+      setEditingDoctor({ ...editingDoctor, specialty: nextList[0] });
+    }
+    showToast(`✓ Removed specialty "${target}".`);
+  };
+
+  const handleDoctorPhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editingDoctor) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 320;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.85);
+          setEditingDoctor((prev: any) => (prev ? { ...prev, photoUrl: compressed } : prev));
+        } else {
+          setEditingDoctor((prev: any) => (prev ? { ...prev, photoUrl: dataUrl } : prev));
+        }
+      };
+      img.onerror = () => {
+        setEditingDoctor((prev: any) => (prev ? { ...prev, photoUrl: dataUrl } : prev));
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSaveDoctor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDoctor) return;
+    if (!editingDoctor || savingDoctor) return;
+    setDoctorSaveError(null);
+    setSavingDoctor(true);
     try {
-      const payload = {
-        name: editingDoctor.fullName || editingDoctor.name || '',
-        email: editingDoctor.email || '',
-        specialty: editingDoctor.specialty || 'Clinical Psychologist',
+      const selectedSpec = (editingDoctor.specialty || specialtiesList[0] || 'Clinical Psychologist').trim();
+      if (selectedSpec && !specialtiesList.some(s => s.toLowerCase() === selectedSpec.toLowerCase())) {
+        await persistSpecialtiesList([...specialtiesList, selectedSpec]);
+      }
+
+      const parsedFee = Number(editingDoctor.consultationFeeINR ?? editingDoctor.consultationFee);
+      const payload: any = {
+        name: (editingDoctor.fullName || editingDoctor.name || '').trim(),
+        email: (editingDoctor.email || '').trim(),
+        phone: (editingDoctor.phone || '').trim(),
+        password: editingDoctor.password || 'Secret123!',
+        specialty: selectedSpec,
         yearsOfExperience: editingDoctor.yearsOfExperience || 5,
-        consultationFee: editingDoctor.consultationFeeINR || editingDoctor.consultationFee || 1500,
-        bio: editingDoctor.bio || '',
-        licenseNumber: editingDoctor.licenseNumber || '',
-        videoIntroUrl: editingDoctor.photoUrl || '',
+        consultationFee: Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 1500,
+        bio: (editingDoctor.bio || '').trim(),
+        licenseNumber: (editingDoctor.licenseNumber || '').trim(),
+        videoIntroUrl: editingDoctor.photoUrl ?? '',
         status: editingDoctor.isActive !== false ? 'Verified' : 'Pending'
       };
+      if (editingDoctor.id && editingDoctor.newPassword?.trim()) {
+        payload.newPassword = editingDoctor.newPassword.trim();
+      }
 
       if (editingDoctor.id) {
         await api.updateClinician(editingDoctor.id, payload);
@@ -242,23 +519,148 @@ export const AdminPortalView: React.FC = () => {
         showToast('✓ New clinician registered successfully with instant login access.');
       }
       setIsDoctorModalOpen(false);
+      setSpecialtyActionMode('none');
       setEditingDoctor(null);
       const docs = await api.getAllCliniciansAdmin();
       setCliniciansList(docs);
+      window.dispatchEvent(new CustomEvent('phonedetox_doctors_updated'));
     } catch (err: any) {
-      alert(err.message || 'Error saving clinician');
+      setDoctorSaveError(err.message || 'Error saving clinician');
+    } finally {
+      setSavingDoctor(false);
+    }
+  };
+
+  const handleToggleClinicianStatus = async (doc: any, currentlyEnabled: boolean) => {
+    const docName = doc.name || doc.fullName || 'Clinician';
+    try {
+      const res = await api.toggleClinicianStatus(doc.id || doc.Id, !currentlyEnabled);
+      showToast(`✓ ${docName} ${res.isEnabled ? 'enabled' : 'disabled'}.`);
+      const docs = await api.getAllCliniciansAdmin();
+      setCliniciansList(docs);
+      window.dispatchEvent(new CustomEvent('phonedetox_doctors_updated'));
+    } catch (err: any) {
+      alert(err.message || 'Error updating clinician status');
     }
   };
 
   const handleDeleteDoctor = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to remove Dr. ${name} from active platform directory?`)) return;
+    if (!window.confirm(`Permanently delete ${name} and remove their profile from the platform?`)) return;
     try {
       await api.deleteClinician(id);
-      showToast(`✓ Dr. ${name} deactivated.`);
+      showToast(`✓ ${name} permanently deleted.`);
       const docs = await api.getAllCliniciansAdmin();
       setCliniciansList(docs);
+      window.dispatchEvent(new CustomEvent('phonedetox_doctors_updated'));
     } catch (err: any) {
       alert(err.message || 'Error deleting clinician');
+    }
+  };
+
+  // -------------------------------------------------------------
+  // Patients & Guardians Management (See / Edit / Disable / Delete)
+  // -------------------------------------------------------------
+  const handleViewPatientDetail = async (pat: any) => {
+    setViewingPatient(pat);
+    setLoadingPatientDetail(true);
+    try {
+      const detail = await api.getPatientDetailAdmin(pat.id);
+      setViewingPatient(detail);
+    } catch {
+      // keep summary info cleanly
+    } finally {
+      setLoadingPatientDetail(false);
+    }
+  };
+
+  const handleTogglePatientStatus = async (pat: any) => {
+    const nextEnable = !pat.isEnabled;
+    try {
+      await api.togglePatientStatus(pat.id, nextEnable);
+      showToast(`✓ Patient "${pat.displayName}" ${nextEnable ? 'enabled' : 'disabled'}.`);
+      const pats = await api.getAllPatientsAdmin();
+      setPatientsList(pats);
+    } catch (err: any) {
+      alert(err.message || 'Error updating patient status');
+    }
+  };
+
+  const handleSavePatient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPatient || savingPatient) return;
+    setPatientSaveError(null);
+    setSavingPatient(true);
+    try {
+      const fullDisplay = (editingPatient.displayName || `${editingPatient.firstName || ''} ${editingPatient.lastName || ''}`).trim();
+      if (editingPatient.id) {
+        const updPayload: any = {
+          email: (editingPatient.email || '').trim(),
+          firstName: (editingPatient.firstName || '').trim(),
+          lastName: (editingPatient.lastName || '').trim(),
+          displayName: fullDisplay,
+          phoneNumber: (editingPatient.phoneNumber || '').trim(),
+          cohort: editingPatient.cohort || 'Adult',
+          genderIdentity: editingPatient.genderIdentity || 'Other',
+          dailyScreenQuotaMinutes: Number(editingPatient.dailyScreenQuotaMinutes) || 120,
+          isAnonymous: Boolean(editingPatient.isAnonymous),
+          status: editingPatient.isEnabled !== false ? 'Active' : 'Suspended'
+        };
+        if (editingPatient.newPassword?.trim()) {
+          updPayload.newPassword = editingPatient.newPassword.trim();
+        }
+        await api.updatePatientAdmin(editingPatient.id, updPayload);
+        updateConsultationsPatientInfo({
+          email: editingPatient.email,
+          userId: editingPatient.id,
+          patientName: fullDisplay,
+          patientPhone: editingPatient.phoneNumber
+        });
+        showToast(`✓ Patient "${fullDisplay}" updated.`);
+      } else {
+        await api.createPatientAdmin({
+          firstName: (editingPatient.firstName || '').trim(),
+          lastName: (editingPatient.lastName || '').trim(),
+          displayName: fullDisplay,
+          email: (editingPatient.email || '').trim(),
+          password: editingPatient.password || 'Secret123!',
+          phoneNumber: (editingPatient.phoneNumber || '').trim(),
+          cohort: editingPatient.cohort || 'Adult',
+          genderIdentity: editingPatient.genderIdentity || 'Other',
+          dailyScreenQuotaMinutes: Number(editingPatient.dailyScreenQuotaMinutes) || 120,
+          isAnonymous: Boolean(editingPatient.isAnonymous)
+        });
+        showToast(`✓ Patient "${fullDisplay}" registered.`);
+      }
+
+      setIsPatientModalOpen(false);
+      setEditingPatient(null);
+      const [pats, ov] = await Promise.all([
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+    } catch (err: any) {
+      setPatientSaveError(err.message || 'Error saving patient record');
+    } finally {
+      setSavingPatient(false);
+    }
+  };
+
+  const handleDeletePatient = async (pat: any) => {
+    if (!window.confirm(`Permanently delete patient "${pat.displayName}" (${pat.email}) and all associated records?`)) return;
+    try {
+      await api.deletePatientAdmin(pat.id);
+      removeConsultationsByPatient(pat.email, pat.id);
+      showToast(`✓ Patient "${pat.displayName}" deleted.`);
+      const [pats, ov] = await Promise.all([
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+    } catch (err: any) {
+      alert(err.message || 'Error deleting patient');
     }
   };
 
@@ -557,10 +959,12 @@ export const AdminPortalView: React.FC = () => {
       <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 pb-2 text-xs sm:text-sm font-semibold">
         {[
           { key: 'overview', label: 'Governance & Escalations', icon: ShieldAlert, badge: escalations.filter(e => e.status === 'PendingReview').length },
+          { key: 'header', label: 'Header & Top Bar CMS', icon: Settings2 },
           { key: 'hero', label: 'Hero Sliders CMS', icon: Sliders, count: cmsContent.heroSlides?.length },
           { key: 'sections', label: 'Page Sections & Clinics', icon: Layers },
           { key: 'blog', label: 'Articles & Protocols CMS', icon: BookOpen, count: cmsContent.blogArticles?.length },
-          { key: 'doctors', label: 'Doctors & Clinicians Master Data', icon: Stethoscope, count: cliniciansList.length },
+          { key: 'doctors', label: 'Doctors & Clinicians', icon: Stethoscope, count: cliniciansList.length },
+          { key: 'patients', label: 'Patients & Guardians', icon: Users, count: patientsList.length },
           { key: 'screeners', label: 'Screening Tests Engine', icon: Activity, count: assessmentsList.length },
           { key: 'visibility', label: 'Feature & Payment Visibility Controls', icon: Eye },
           { key: 'audit', label: 'System Audit Logs', icon: FileText }
@@ -1072,6 +1476,299 @@ export const AdminPortalView: React.FC = () => {
       )}
 
       
+
+      {/* ============================================================== */}
+      {/* TAB: HEADER, LOGO, TOP BAR & CONTACT CARDS CMS */}
+      {/* ============================================================== */}
+      {activeTab === 'header' && (() => {
+        const hdr: HeaderContentSettings = {
+          ...defaultHeaderContent,
+          ...(cmsContent.headerConfig || {})
+        };
+
+        return (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                  Header Branding, Top Utility Bar &amp; Contact Cards CMS
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Update operating hours, HIPAA/DPDP badge, 24/7 crisis hotline, social links, clinic logo, email card, and helpline number displayed across the entire site header.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateHeaderDraft(defaultHeaderContent);
+                    saveHeaderContent(defaultHeaderContent);
+                    showToast('✓ Header fields restored to defaults. Click Save & Publish to persist.');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Defaults</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingCms}
+                  onClick={() => handleSaveCms(cmsContent)}
+                  className="px-4 py-2 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingCms ? 'Publishing...' : 'Save & Publish Header'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Top Navy Information Bar */}
+            <div className="rounded-3xl bg-white p-6 border border-slate-200 shadow-xs space-y-5">
+              <div className="border-b border-slate-100 pb-3">
+                <h4 className="text-base font-bold text-[#09234B]">
+                  1. Top Navy Information Strip
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Controls the top bar (Hours, Compliance notice, 24/7 Crisis Hotline, and Follow Us social links).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Hours Prefix Label</label>
+                  <input
+                    type="text"
+                    value={hdr.hoursLabel}
+                    onChange={e => updateHeaderDraft({ hoursLabel: e.target.value })}
+                    placeholder="Hours:"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">Operating Hours Text</label>
+                  <input
+                    type="text"
+                    value={hdr.hoursText}
+                    onChange={e => updateHeaderDraft({ hoursText: e.target.value })}
+                    placeholder="Mon – Sat: 8:00 AM – 8:00 PM IST"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+
+                <div className="md:col-span-2 lg:col-span-3">
+                  <label className="font-semibold text-slate-700 block mb-1">Compliance / Regulatory Notice</label>
+                  <input
+                    type="text"
+                    value={hdr.complianceText}
+                    onChange={e => updateHeaderDraft({ complianceText: e.target.value })}
+                    placeholder="HIPAA & India DPDP Act 2023 Compliant"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Crisis Hotline Label</label>
+                  <input
+                    type="text"
+                    value={hdr.crisisLabel}
+                    onChange={e => updateHeaderDraft({ crisisLabel: e.target.value })}
+                    placeholder="24/7 Crisis Hotline:"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">Crisis Hotline Numbers</label>
+                  <input
+                    type="text"
+                    value={hdr.crisisHotline}
+                    onChange={e => updateHeaderDraft({ crisisHotline: e.target.value })}
+                    placeholder="14416 (Tele-MANAS) / 988"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-bold text-[#09234B]"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4 space-y-3 text-xs">
+                <span className="font-bold text-slate-700 block">Social Media (&ldquo;Follow Us&rdquo; Icons — leave URL empty to hide icon)</span>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Follow Us Label</label>
+                    <input
+                      type="text"
+                      value={hdr.followUsLabel}
+                      onChange={e => updateHeaderDraft({ followUsLabel: e.target.value })}
+                      placeholder="Follow Us:"
+                      className="w-full p-2.5 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">YouTube URL</label>
+                    <input
+                      type="url"
+                      value={hdr.youtubeUrl}
+                      onChange={e => updateHeaderDraft({ youtubeUrl: e.target.value })}
+                      placeholder="https://youtube.com/..."
+                      className="w-full p-2.5 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">LinkedIn URL</label>
+                    <input
+                      type="url"
+                      value={hdr.linkedinUrl}
+                      onChange={e => updateHeaderDraft({ linkedinUrl: e.target.value })}
+                      placeholder="https://linkedin.com/..."
+                      className="w-full p-2.5 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">X (Twitter) URL</label>
+                    <input
+                      type="url"
+                      value={hdr.xUrl}
+                      onChange={e => updateHeaderDraft({ xUrl: e.target.value })}
+                      placeholder="https://x.com/..."
+                      className="w-full p-2.5 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Brand Logo & Contact Pills Section */}
+            <div className="rounded-3xl bg-white p-6 border border-slate-200 shadow-xs space-y-5">
+              <div className="border-b border-slate-100 pb-3">
+                <h4 className="text-base font-bold text-[#09234B]">
+                  2. Clinic Logo &amp; Header Contact Cards
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Update the brand logo image, Email Consultation pill card, and 24/7 Helpline pill card shown in the main white header.
+                </p>
+              </div>
+
+              {/* Logo Upload / URL */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center gap-4 text-xs">
+                <div className="shrink-0 bg-white rounded-2xl border border-slate-200 p-3 flex items-center justify-center min-w-[160px] h-20">
+                  <img
+                    src={hdr.logoUrl || '/images/logo.png'}
+                    alt={hdr.logoAlt}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = '/images/logo.png';
+                    }}
+                    className="max-h-14 w-auto object-contain"
+                  />
+                </div>
+                <div className="flex-1 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] cursor-pointer shadow-2xs">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload New Logo</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        onChange={handleHeaderLogoFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                    {hdr.logoUrl !== defaultHeaderContent.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => updateHeaderDraft({ logoUrl: defaultHeaderContent.logoUrl })}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-[11px] cursor-pointer"
+                      >
+                        Reset Default Logo
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Logo URL (or uploaded data)</label>
+                      <input
+                        type="text"
+                        value={hdr.logoUrl.startsWith('data:image/') ? '' : hdr.logoUrl}
+                        onChange={e => updateHeaderDraft({ logoUrl: e.target.value })}
+                        placeholder={
+                          hdr.logoUrl.startsWith('data:image/')
+                            ? 'Custom logo uploaded (paste URL to replace)'
+                            : '/images/logo.png or https://...'
+                        }
+                        className="w-full p-2 rounded-xl border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Logo Alt Text</label>
+                      <input
+                        type="text"
+                        value={hdr.logoAlt}
+                        onChange={e => updateHeaderDraft({ logoAlt: e.target.value })}
+                        placeholder="PhoneDeAddict - Digital Behavioral Health Clinic"
+                        className="w-full p-2 rounded-xl border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Email Consultation & 24/7 Helpline Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-3 bg-[#EAF3FC]/30">
+                  <span className="font-bold text-[#09234B] flex items-center gap-1.5">
+                    <PhoneCall className="w-3.5 h-3.5 text-[#1672B9]" />
+                    Email Consultation Card
+                  </span>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Card Header Label</label>
+                    <input
+                      type="text"
+                      value={hdr.emailCardLabel}
+                      onChange={e => updateHeaderDraft({ emailCardLabel: e.target.value })}
+                      placeholder="EMAIL CONSULTATION"
+                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      value={hdr.emailAddress}
+                      onChange={e => updateHeaderDraft({ emailAddress: e.target.value })}
+                      placeholder="care@phonedetox.org"
+                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-bold text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-3 bg-[#EAF3FC]/30">
+                  <span className="font-bold text-[#09234B] flex items-center gap-1.5">
+                    <PhoneCall className="w-3.5 h-3.5 text-[#1672B9]" />
+                    24/7 Helpline Card
+                  </span>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Card Header Label</label>
+                    <input
+                      type="text"
+                      value={hdr.helplineCardLabel}
+                      onChange={e => updateHeaderDraft({ helplineCardLabel: e.target.value })}
+                      placeholder="24/7 HELPLINE"
+                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Helpline Number</label>
+                    <input
+                      type="text"
+                      value={hdr.helplineNumber}
+                      onChange={e => updateHeaderDraft({ helplineNumber: e.target.value })}
+                      placeholder="(011) 14416 / 988"
+                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white font-bold text-[#1672B9]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* TAB 2: HERO SLIDERS CMS */}
@@ -1636,27 +2333,69 @@ export const AdminPortalView: React.FC = () => {
                 Register new clinical psychologists and psychiatrists, update fees, modify bio, credentials, and manage active status.
               </p>
             </div>
-            <button
-              onClick={() => {
-                setEditingDoctor({
-                  fullName: '',
-                  email: '',
-                  password: 'Secret123!',
-                  phone: '+91 98765 43210',
-                  specialty: 'Clinical Psychologist',
-                  bio: 'Specialist in digital behavioral addictions, impulse control, and Cognitive Behavioral Therapy (CBT).',
-                  licenseNumber: 'RCI-CR-2026-' + Math.floor(1000 + Math.random() * 9000),
-                  consultationFeeINR: 1500,
-                  photoUrl: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=400',
-                  isActive: true,
-                  isVerified: true
-                });
-                setIsDoctorModalOpen(true);
-              }}
-              className="flex items-center gap-2 bg-[#186AAB] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:bg-[#155b93] transition shadow-xs"
-            >
-              <Plus className="h-4 w-4" /> Add New Doctor / Clinician
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => {
+                  setEditingSpecialtyOriginal(null);
+                  setIsSpecialtyManagerOpen(true);
+                }}
+                className="flex items-center gap-2 bg-[#EAF3FC] text-[#09234B] border border-[#1672B9]/30 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:bg-[#d8ebfa] transition cursor-pointer"
+              >
+                <Sliders className="h-4 w-4 text-[#1672B9]" /> Manage Specialties ({specialtiesList.length})
+              </button>
+              <button
+                onClick={() => {
+                  setSpecialtyActionMode('none');
+                  setSpecialtyDraftInput('');
+                  setEditingDoctor({
+                    fullName: '',
+                    email: '',
+                    password: 'Secret123!',
+                    phone: '+91 98765 43210',
+                    specialty: specialtiesList[0] || 'Clinical Psychologist',
+                    bio: 'Specialist in digital behavioral addictions, impulse control, and Cognitive Behavioral Therapy (CBT).',
+                    licenseNumber: 'RCI-CR-2026-' + Math.floor(1000 + Math.random() * 9000),
+                    consultationFeeINR: 1500,
+                    photoUrl: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=400',
+                    isActive: true,
+                    isVerified: true
+                  });
+                  setIsDoctorModalOpen(true);
+                }}
+                className="flex items-center gap-2 bg-[#186AAB] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:bg-[#155b93] transition shadow-xs cursor-pointer"
+              >
+                <Plus className="h-4 w-4" /> Add New Doctor / Clinician
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={clinicianSearch}
+                onChange={(e) => setClinicianSearch(e.target.value)}
+                placeholder="Search doctor name, email, specialty, reg..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 text-xs font-bold">
+              {(['All', 'Active', 'Disabled'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setClinicianStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-xl cursor-pointer transition ${
+                    clinicianStatusFilter === st
+                      ? 'bg-[#09234B] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-xs">
@@ -1674,21 +2413,48 @@ export const AdminPortalView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                  {cliniciansList.map((doc: any) => {
+                  {cliniciansList
+                    .filter((doc: any) => {
+                      const isEnabled =
+                        doc.isEnabled !== undefined
+                          ? Boolean(doc.isEnabled)
+                          : doc.isActive !== false &&
+                            (doc.status === 'Verified' || doc.Status === 'Verified' || doc.isActive === true);
+                      if (clinicianStatusFilter === 'Active' && !isEnabled) return false;
+                      if (clinicianStatusFilter === 'Disabled' && isEnabled) return false;
+                      if (clinicianSearch.trim()) {
+                        const q = clinicianSearch.trim().toLowerCase();
+                        const hay = `${doc.name || ''} ${doc.email || ''} ${doc.specialty || ''} ${doc.licenseNumber || ''}`.toLowerCase();
+                        return hay.includes(q);
+                      }
+                      return true;
+                    })
+                    .map((doc: any) => {
                     const docRawName = doc.name || doc.fullName || doc.Name || 'Specialist';
                     const docName = typeof docRawName === 'string' && docRawName.startsWith('Dr.') ? docRawName : `Dr. ${docRawName}`;
                     const fee = doc.consultationFeeINR || doc.consultationFee || doc.ConsultationFee || 1500;
                     const sessionCount = doc.totalSessions ?? doc.sessionCount ?? 0;
-                    const isActive = doc.isActive !== false && (doc.status === 'Verified' || doc.Status === 'Verified' || doc.isActive === true);
+                    const isActive =
+                      doc.isEnabled !== undefined
+                        ? Boolean(doc.isEnabled)
+                        : doc.isActive !== false && (doc.status === 'Verified' || doc.Status === 'Verified' || doc.isActive === true);
 
                     return (
                       <tr key={doc.id} className="hover:bg-slate-50/70 transition">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             <img
-                              src={doc.photoUrl || 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=150'}
+                              src={
+                                doc.photoUrl ||
+                                doc.videoIntroUrl ||
+                                'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=150'
+                              }
                               alt={docName}
-                              className="w-10 h-10 rounded-full object-cover border border-slate-200"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src =
+                                  'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=150';
+                              }}
+                              className="w-10 h-10 rounded-full object-cover border border-slate-200 bg-slate-100"
                             />
                             <div>
                               <div className="font-bold text-slate-900 text-sm">{docName}</div>
@@ -1708,31 +2474,79 @@ export const AdminPortalView: React.FC = () => {
                         </td>
                         <td>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                            isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
                           }`}>
-                            {isActive ? 'Active' : 'Inactive'}
+                            {isActive ? 'Active' : 'Disabled'}
                           </span>
                         </td>
                         <td className="text-right px-4">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
+                              type="button"
+                              onClick={() => setViewingDoctor({ ...doc, formattedName: docName, fee, isActive })}
+                              className="p-1.5 text-slate-500 hover:text-[#1672B9] rounded-lg hover:bg-slate-100 cursor-pointer"
+                              title="View Clinician Details"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleClinicianStatus(doc, isActive)}
+                              className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer border ${
+                                isActive
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                              }`}
+                              title={isActive ? 'Disable Clinician Account' : 'Enable Clinician Account'}
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              <span>{isActive ? 'Disable' : 'Enable'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setScheduleDoctorTarget({
+                                  id: doc.id || doc.Id,
+                                  name: docName
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#EAF3FC] hover:bg-[#d6e9fa] text-[#1672B9] font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                              title="Define Working Days, Custom Slots & Block Unavailable Dates"
+                            >
+                              <Calendar className="h-3.5 w-3.5" />
+                              <span>Schedule / Block</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
+                                setDoctorSaveError(null);
+                                setSpecialtyActionMode('none');
+                                setSpecialtyDraftInput('');
                                 setEditingDoctor({
                                   ...doc,
-                                  fullName: doc.name || doc.fullName,
-                                  consultationFeeINR: fee
+                                  id: doc.id || doc.Id,
+                                  fullName: doc.name || doc.Name || doc.fullName || '',
+                                  email: doc.email || doc.Email || '',
+                                  phone: doc.phone || doc.Phone || '+91 98765 43210',
+                                  specialty: doc.specialty || doc.Specialty || specialtiesList[0] || 'Clinical Psychologist',
+                                  licenseNumber: doc.licenseNumber || doc.LicenseNumber || '',
+                                  bio: doc.bio || doc.Bio || '',
+                                  consultationFeeINR: fee,
+                                  photoUrl: doc.photoUrl || doc.PhotoUrl || doc.videoIntroUrl || doc.VideoIntroUrl || '',
+                                  isActive
                                 });
                                 setIsDoctorModalOpen(true);
                               }}
-                              className="p-1.5 text-slate-500 hover:text-[#186AAB] rounded-lg hover:bg-slate-100"
-                              title="Edit Doctor"
+                              className="p-1.5 text-slate-500 hover:text-[#186AAB] rounded-lg hover:bg-slate-100 cursor-pointer"
+                              title="Edit Doctor & Photo"
                             >
                               <Edit3 className="h-4 w-4" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteDoctor(doc.id, docName)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                              title="Delete Doctor"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                              title="Delete Doctor Permanently"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1741,6 +2555,213 @@ export const AdminPortalView: React.FC = () => {
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB: PATIENTS & GUARDIANS MASTER DATA (SEE / EDIT / DISABLE / DELETE) */}
+      {/* ============================================================== */}
+      {activeTab === 'patients' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                Registered Patients &amp; Guardians ({patientsList.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Inspect patient clinical profiles, update contact or screen quota settings, disable/enable accounts, or remove patients.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPatientSaveError(null);
+                setEditingPatient({
+                  firstName: '',
+                  lastName: '',
+                  displayName: '',
+                  email: '',
+                  password: 'Secret123!',
+                  phoneNumber: '+91 98765 43210',
+                  cohort: 'Adult',
+                  genderIdentity: 'Other',
+                  dailyScreenQuotaMinutes: 120,
+                  isAnonymous: false,
+                  isEnabled: true
+                });
+                setIsPatientModalOpen(true);
+              }}
+              className="flex items-center gap-2 bg-[#1672B9] hover:bg-[#125ea0] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition shadow-xs cursor-pointer"
+            >
+              <Plus className="h-4 w-4" /> Add New Patient
+            </button>
+          </div>
+
+          {/* Search & Filters */}
+          <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={patientSearch}
+                onChange={(e) => setPatientSearch(e.target.value)}
+                placeholder="Search patient name, email, or phone..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <select
+                value={patientCohortFilter}
+                onChange={(e) => setPatientCohortFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700"
+              >
+                <option value="All">All Cohorts</option>
+                <option value="Adult">Adult</option>
+                <option value="Parent">Parent</option>
+                <option value="Teen">Teen</option>
+                <option value="Child">Child</option>
+              </select>
+
+              {(['All', 'Active', 'Disabled'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setPatientStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-xl cursor-pointer transition ${
+                    patientStatusFilter === st
+                      ? 'bg-[#09234B] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Patients Table */}
+          <div className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10px]">
+                    <th className="py-3 px-4">Patient / Guardian</th>
+                    <th>Cohort &amp; Gender</th>
+                    <th>Phone</th>
+                    <th>Screenings / Visits</th>
+                    <th>Daily Quota</th>
+                    <th>Account Status</th>
+                    <th className="text-right px-4">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                  {patientsList
+                    .filter((p: any) => {
+                      if (patientCohortFilter !== 'All' && p.cohort !== patientCohortFilter) return false;
+                      if (patientStatusFilter === 'Active' && !p.isEnabled) return false;
+                      if (patientStatusFilter === 'Disabled' && p.isEnabled) return false;
+                      if (patientSearch.trim()) {
+                        const q = patientSearch.trim().toLowerCase();
+                        const hay = `${p.displayName || ''} ${p.email || ''} ${p.phoneNumber || ''} ${p.cohort || ''}`.toLowerCase();
+                        return hay.includes(q);
+                      }
+                      return true;
+                    })
+                    .map((pat: any) => (
+                      <tr key={pat.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-[#EAF3FC] border border-[#1672B9]/25 text-[#1672B9] font-black flex items-center justify-center shrink-0">
+                              {(pat.displayName || pat.email || 'P').charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-900 text-sm">
+                                {pat.displayName}
+                              </div>
+                              <div className="text-[11px] text-slate-400">{pat.email}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1672B9] font-bold text-[11px]">
+                            {pat.cohort}
+                          </span>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {pat.genderIdentity || 'Other'}
+                          </div>
+                        </td>
+                        <td className="font-mono text-slate-600">{pat.phoneNumber || '—'}</td>
+                        <td>
+                          <span className="text-slate-700 font-semibold">
+                            {pat.assessmentsCount ?? 0} screeners &bull; {pat.appointmentsCount ?? 0} appts
+                          </span>
+                        </td>
+                        <td className="font-mono font-bold text-[#09234B]">
+                          {pat.dailyScreenQuotaMinutes || 120}m/day
+                        </td>
+                        <td>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              pat.isEnabled
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-700'
+                            }`}
+                          >
+                            {pat.isEnabled ? 'Active' : 'Disabled'}
+                          </span>
+                        </td>
+                        <td className="text-right px-4">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleViewPatientDetail(pat)}
+                              className="p-1.5 text-slate-500 hover:text-[#1672B9] rounded-lg hover:bg-slate-100 cursor-pointer"
+                              title="View Patient Profile & History"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePatientStatus(pat)}
+                              className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer border ${
+                                pat.isEnabled
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                              }`}
+                              title={pat.isEnabled ? 'Disable Patient Account' : 'Enable Patient Account'}
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              <span>{pat.isEnabled ? 'Disable' : 'Enable'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPatientSaveError(null);
+                                setEditingPatient({ ...pat });
+                                setIsPatientModalOpen(true);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-[#186AAB] rounded-lg hover:bg-slate-100 cursor-pointer"
+                              title="Edit Patient Details"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePatient(pat)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                              title="Delete Patient Permanently"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -2600,77 +3621,151 @@ export const AdminPortalView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Email (Login Identity)</label>
+                  <label className="font-semibold text-slate-700 block mb-1">Login Username (Email)</label>
                   <input
                     type="email"
                     required
-                    disabled={!!editingDoctor.id}
                     value={editingDoctor.email || ''}
                     onChange={e => setEditingDoctor({ ...editingDoctor, email: e.target.value })}
                     placeholder="doctor@phonedetox.org"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 disabled:bg-slate-100"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
                   />
                 </div>
               </div>
 
-              {!editingDoctor.id && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Initial Password</label>
-                    <input
-                      type="text"
-                      required
-                      value={editingDoctor.password || 'Secret123!'}
-                      onChange={e => setEditingDoctor({ ...editingDoctor, password: e.target.value })}
-                      className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Phone</label>
-                    <input
-                      type="text"
-                      value={editingDoctor.phone || '+91 98765 43210'}
-                      onChange={e => setEditingDoctor({ ...editingDoctor, phone: e.target.value })}
-                      className="w-full p-2.5 rounded-xl border border-slate-300"
-                    />
-                  </div>
-                </div>
-              )}
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Clinical Specialty</label>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    {editingDoctor.id ? 'Reset / New Password (Optional)' : 'Initial Password'}
+                  </label>
+                  <input
+                    type="text"
+                    required={!editingDoctor.id}
+                    value={editingDoctor.id ? (editingDoctor.newPassword || '') : (editingDoctor.password || 'Secret123!')}
+                    onChange={e =>
+                      editingDoctor.id
+                        ? setEditingDoctor({ ...editingDoctor, newPassword: e.target.value })
+                        : setEditingDoctor({ ...editingDoctor, password: e.target.value })
+                    }
+                    placeholder={editingDoctor.id ? 'Leave blank to keep existing password' : 'Secret123!'}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Phone</label>
+                  <input
+                    type="text"
+                    value={editingDoctor.phone || '+91 98765 43210'}
+                    onChange={e => setEditingDoctor({ ...editingDoctor, phone: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="font-semibold text-slate-700">Clinical Specialty</label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpecialtyActionMode('add');
+                          setSpecialtyDraftInput('');
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-[#EAF3FC] hover:bg-[#d6e9fa] text-[#1672B9] font-bold text-[10px] border border-[#1672B9]/25 cursor-pointer"
+                      >
+                        + Add New
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpecialtyActionMode('edit');
+                          setSpecialtyDraftInput(editingDoctor.specialty || specialtiesList[0] || '');
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] border border-slate-200 cursor-pointer"
+                      >
+                        ✎ Edit
+                      </button>
+                    </div>
+                  </div>
+
                   <select
-                    value={editingDoctor.specialty || 'Clinical Psychologist'}
+                    value={editingDoctor.specialty || specialtiesList[0] || 'Clinical Psychologist'}
                     onChange={e => setEditingDoctor({ ...editingDoctor, specialty: e.target.value })}
                     className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold text-slate-800"
                   >
-                    <option value="Clinical Psychologist">Clinical Psychologist</option>
-                    <option value="Neuro-Psychiatrist">Neuro-Psychiatrist</option>
-                    <option value="Behavioral Addiction Specialist">Behavioral Addiction Specialist</option>
-                    <option value="Adolescent Screen Counselor">Adolescent Screen Counselor</option>
-                    <option value="Sleep & Circadian Medicine">Sleep & Circadian Medicine</option>
+                    {Array.from(
+                      new Set([
+                        ...specialtiesList,
+                        ...(editingDoctor.specialty ? [editingDoctor.specialty] : [])
+                      ])
+                    ).map(spec => (
+                      <option key={spec} value={spec}>
+                        {spec}
+                      </option>
+                    ))}
                   </select>
+
+                  {specialtyActionMode !== 'none' && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-[#EAF3FC]/70 border border-[#1672B9]/30 space-y-2">
+                      <span className="block text-[10px] font-bold text-[#09234B]">
+                        {specialtyActionMode === 'add'
+                          ? 'New Clinical Specialty Name:'
+                          : `Rename "${editingDoctor.specialty}":`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={specialtyDraftInput}
+                          onChange={e => setSpecialtyDraftInput(e.target.value)}
+                          placeholder="e.g. Child Gaming Psychotherapist"
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleInlineSpecialtySave}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          {specialtyActionMode === 'add' ? 'Save' : 'Update'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSpecialtyActionMode('none');
+                            setSpecialtyDraftInput('');
+                          }}
+                          className="px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-200 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Consultation Fee (INR)</label>
-                  <input
-                    type="number"
-                    min={500}
-                    max={10000}
-                    required
-                    value={editingDoctor.consultationFeeINR || 1500}
-                    onChange={e => setEditingDoctor({ ...editingDoctor, consultationFeeINR: parseFloat(e.target.value) || 1500 })}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 font-bold text-emerald-700"
-                  />
-                </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Consultation Fee (INR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  required
+                  value={editingDoctor.consultationFeeINR ?? ''}
+                  onChange={e =>
+                    setEditingDoctor({
+                      ...editingDoctor,
+                      consultationFeeINR: e.target.value === '' ? '' : parseFloat(e.target.value)
+                    })
+                  }
+                  className="w-full p-2.5 rounded-xl border border-slate-300 font-bold text-emerald-700"
+                />
+              </div>
               </div>
 
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">License / Medical Council Reg Number</label>
                 <input
                   type="text"
-                  required
                   value={editingDoctor.licenseNumber || ''}
                   onChange={e => setEditingDoctor({ ...editingDoctor, licenseNumber: e.target.value })}
                   placeholder="e.g. RCI-CR-2026-9812 or MCI-8871"
@@ -2679,26 +3774,89 @@ export const AdminPortalView: React.FC = () => {
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Doctor Photo URL</label>
-                <input
-                  type="text"
-                  value={editingDoctor.photoUrl || ''}
-                  onChange={e => setEditingDoctor({ ...editingDoctor, photoUrl: e.target.value })}
-                  placeholder="https://images.unsplash.com/photo-..."
-                  className="w-full p-2.5 rounded-xl border border-slate-300"
-                />
+                <label className="font-semibold text-slate-700 block mb-1.5">
+                  Clinician Profile Photo
+                </label>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                  <div className="relative shrink-0 self-start sm:self-center">
+                    {editingDoctor.photoUrl ? (
+                      <img
+                        src={editingDoctor.photoUrl}
+                        alt={editingDoctor.fullName || 'Clinician Photo Preview'}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=200';
+                        }}
+                        className="w-16 h-16 rounded-2xl object-cover border border-slate-200 bg-white shadow-2xs"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-[#EAF3FC] border border-[#1672B9]/25 flex items-center justify-center text-[#1672B9]">
+                        <Camera className="w-6 h-6" />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-[11px] cursor-pointer shadow-2xs transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{editingDoctor.photoUrl ? 'Change / Upload Photo' : 'Upload Photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={handleDoctorPhotoFileChange}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {editingDoctor.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingDoctor({ ...editingDoctor, photoUrl: '' })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer transition"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={
+                        typeof editingDoctor.photoUrl === 'string' &&
+                        editingDoctor.photoUrl.startsWith('data:image/')
+                          ? ''
+                          : editingDoctor.photoUrl || ''
+                      }
+                      onChange={e => setEditingDoctor({ ...editingDoctor, photoUrl: e.target.value })}
+                      placeholder={
+                        typeof editingDoctor.photoUrl === 'string' &&
+                        editingDoctor.photoUrl.startsWith('data:image/')
+                          ? 'Custom photo uploaded cleanly (paste URL here to replace)'
+                          : 'Or paste Doctor Photo URL (https://...)'
+                      }
+                      className="w-full p-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Professional Bio & Therapeutic Focus</label>
                 <textarea
                   rows={3}
-                  required
                   value={editingDoctor.bio || ''}
                   onChange={e => setEditingDoctor({ ...editingDoctor, bio: e.target.value })}
                   className="w-full p-2.5 rounded-xl border border-slate-300 leading-relaxed"
                 />
               </div>
+
+              {doctorSaveError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {doctorSaveError}
+                </div>
+              )}
 
               <div className="flex items-center justify-between pt-3 border-t">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -2714,20 +3872,139 @@ export const AdminPortalView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsDoctorModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold"
+                    onClick={() => {
+                      setIsDoctorModalOpen(false);
+                      setSpecialtyActionMode('none');
+                      setDoctorSaveError(null);
+                    }}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md"
+                    disabled={savingDoctor}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] disabled:opacity-60 shadow-md cursor-pointer"
                   >
-                    Save Clinician
+                    {savingDoctor ? 'Saving...' : 'Save Clinician'}
                   </button>
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: MANAGE CLINICAL SPECIALTIES (ADD / EDIT / REMOVE) */}
+      {/* ============================================================== */}
+      {isSpecialtyManagerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                  Manage Clinical Specialties
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Add or rename clinical specialties available for clinician onboarding
+                </p>
+              </div>
+              <button
+                onClick={() => setIsSpecialtyManagerOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAddMasterSpecialty} className="flex items-center gap-2 text-xs">
+              <input
+                type="text"
+                value={newSpecialtyName}
+                onChange={e => setNewSpecialtyName(e.target.value)}
+                placeholder="Add new clinical specialty (e.g. Digital Trauma Therapist)"
+                className="flex-1 p-2.5 rounded-xl border border-slate-300 text-slate-900"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold cursor-pointer flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Add
+              </button>
+            </form>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+              {specialtiesList.map((spec) => {
+                const isEditing = editingSpecialtyOriginal === spec;
+                return (
+                  <div
+                    key={spec}
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200"
+                  >
+                    {isEditing ? (
+                      <div className="flex items-center gap-2 flex-1">
+                        <input
+                          type="text"
+                          value={editingSpecialtyValue}
+                          onChange={e => setEditingSpecialtyValue(e.target.value)}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#1672B9] bg-white font-semibold text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveMasterSpecialtyRename(spec)}
+                          className="px-3 py-1.5 rounded-lg bg-[#1672B9] text-white font-bold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSpecialtyOriginal(null)}
+                          className="px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-200 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-bold text-slate-800">{spec}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSpecialtyOriginal(spec);
+                              setEditingSpecialtyValue(spec);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-[#1672B9] hover:bg-white cursor-pointer"
+                            title="Edit Specialty Name"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMasterSpecialty(spec)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white cursor-pointer"
+                            title="Remove Specialty"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setIsSpecialtyManagerOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -3185,6 +4462,391 @@ export const AdminPortalView: React.FC = () => {
         prescription={activePrescription}
         canEdit={false}
       />
+
+      {/* Doctor Schedule, Custom Slots & Block Dates Modal */}
+      <DoctorScheduleModal
+        isOpen={!!scheduleDoctorTarget}
+        onClose={() => setScheduleDoctorTarget(null)}
+        practitionerId={scheduleDoctorTarget?.id || ''}
+        practitionerName={scheduleDoctorTarget?.name || ''}
+        onScheduleSaved={() => showToast('✓ Clinician schedule & blocked slots updated.')}
+      />
+
+      {/* Clinician Detail Modal */}
+      {viewingDoctor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl my-8 text-xs">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-3">
+                <img
+                  src={
+                    viewingDoctor.photoUrl ||
+                    viewingDoctor.videoIntroUrl ||
+                    'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&q=80&w=150'
+                  }
+                  alt={viewingDoctor.formattedName}
+                  className="w-14 h-14 rounded-2xl object-cover border border-slate-200"
+                />
+                <div>
+                  <h3 className="text-lg font-extrabold text-[#09234B]">
+                    {viewingDoctor.formattedName}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1672B9] font-bold text-[11px]">
+                    {viewingDoctor.specialty}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingDoctor(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded-2xl p-4 border border-slate-200">
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Email</span>
+                <strong className="text-slate-800">{viewingDoctor.email}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Phone</span>
+                <strong className="text-slate-800">{viewingDoctor.phone || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">License / Reg No.</span>
+                <strong className="font-mono text-slate-800">{viewingDoctor.licenseNumber || 'Verified'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Consultation Fee</span>
+                <strong className="text-emerald-700">₹{viewingDoctor.fee}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Account Status</span>
+                <strong className={viewingDoctor.isActive ? 'text-emerald-700' : 'text-rose-600'}>
+                  {viewingDoctor.isActive ? 'Active & Enabled' : 'Disabled'}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Sessions</span>
+                <strong className="text-slate-800">{viewingDoctor.totalSessions ?? 0}</strong>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-slate-400 font-bold uppercase text-[10px] block">
+                Clinical Bio &amp; Focus
+              </span>
+              <p className="text-slate-700 leading-relaxed bg-white border border-slate-200 rounded-xl p-3">
+                {viewingDoctor.bio || 'No bio added.'}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setViewingDoctor(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Patient Detail Modal */}
+      {viewingPatient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl my-8 text-xs">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#09234B]">
+                  Patient Profile &bull; {viewingPatient.displayName}
+                </h3>
+                <span className="text-slate-500">{viewingPatient.email}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingPatient(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Cohort</span>
+                <strong className="text-[#1672B9]">{viewingPatient.cohort}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Phone</span>
+                <strong className="font-mono text-slate-800">{viewingPatient.phoneNumber || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Status</span>
+                <strong className={viewingPatient.isEnabled ? 'text-emerald-700' : 'text-rose-600'}>
+                  {viewingPatient.isEnabled ? 'Active' : 'Disabled'}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Gender</span>
+                <strong className="text-slate-800">{viewingPatient.genderIdentity || 'Other'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Daily Screen Quota</span>
+                <strong className="text-slate-800">{viewingPatient.dailyScreenQuotaMinutes || 120} mins</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] font-bold uppercase">Registered</span>
+                <strong className="text-slate-800">
+                  {viewingPatient.createdAtUtc
+                    ? new Date(viewingPatient.createdAtUtc).toLocaleDateString()
+                    : '—'}
+                </strong>
+              </div>
+            </div>
+
+            {loadingPatientDetail ? (
+              <p className="text-slate-500 text-center py-4">Loading screening &amp; consultation history...</p>
+            ) : (
+              <div className="space-y-4 max-h-64 overflow-y-auto pr-1">
+                <div>
+                  <h4 className="font-bold text-slate-800 mb-2">
+                    Screening Evaluations ({viewingPatient.assessments?.length || 0})
+                  </h4>
+                  {(viewingPatient.assessments || []).length === 0 ? (
+                    <p className="text-slate-400">No backend screening submissions recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {viewingPatient.assessments.map((a: any) => (
+                        <div key={a.id} className="rounded-xl border border-slate-200 p-2.5 flex items-center justify-between">
+                          <div>
+                            <strong className="text-slate-900">{a.code}</strong> &bull;{' '}
+                            <span className="text-slate-600">{a.severityLabel}</span>
+                          </div>
+                          <span className="font-mono font-bold text-[#1672B9]">
+                            {a.totalScore}/{a.maxPossibleScore}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h4 className="font-bold text-slate-800 mb-2">
+                    Workflow Consultations ({findConsultationForPatient(viewingPatient.displayName, viewingPatient.id) ? 1 : 0}+)
+                  </h4>
+                  {consultations
+                    .filter(
+                      (c) =>
+                        c.patientEmail?.toLowerCase() === viewingPatient.email?.toLowerCase() ||
+                        c.patientUserId === viewingPatient.id
+                    )
+                    .map((c) => (
+                      <div key={c.id} className="rounded-xl border border-slate-200 p-2.5 mb-1.5 flex items-center justify-between gap-2">
+                        <div>
+                          <strong className="text-[#09234B] font-mono">{c.consultationId}</strong> &bull;{' '}
+                          <span>{c.doctorName}</span>
+                          <div className="text-[10px] text-slate-500">{c.appointmentTime}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#EAF3FC] text-[#1672B9] font-bold text-[10px]">
+                          {c.workflowStatus}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setViewingPatient(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Patient Add / Edit Modal */}
+      {isPatientModalOpen && editingPatient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                {editingPatient.id ? `Edit Patient: ${editingPatient.displayName}` : 'Register New Patient / Guardian'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsPatientModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePatient} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">First Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingPatient.firstName || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, firstName: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Last Name</label>
+                  <input
+                    type="text"
+                    value={editingPatient.lastName || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, lastName: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Display Name</label>
+                  <input
+                    type="text"
+                    value={editingPatient.displayName || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, displayName: e.target.value })}
+                    placeholder="Auto-filled from First + Last if empty"
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Login Username (Email)</label>
+                  <input
+                    type="email"
+                    required
+                    value={editingPatient.email || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, email: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  {editingPatient.id ? 'Reset / New Password (Optional)' : 'Initial Password'}
+                </label>
+                <input
+                  type="text"
+                  required={!editingPatient.id}
+                  value={editingPatient.id ? (editingPatient.newPassword || '') : (editingPatient.password || 'Secret123!')}
+                  onChange={(e) =>
+                    editingPatient.id
+                      ? setEditingPatient({ ...editingPatient, newPassword: e.target.value })
+                      : setEditingPatient({ ...editingPatient, password: e.target.value })
+                  }
+                  placeholder={editingPatient.id ? 'Leave blank to keep current password' : 'Secret123!'}
+                  className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={editingPatient.phoneNumber || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, phoneNumber: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Cohort</label>
+                  <select
+                    value={editingPatient.cohort || 'Adult'}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, cohort: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold"
+                  >
+                    <option value="Adult">Adult</option>
+                    <option value="Parent">Parent / Guardian</option>
+                    <option value="Teen">Teen (13-17)</option>
+                    <option value="Child">Child (6-12)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Gender Identity</label>
+                  <input
+                    type="text"
+                    value={editingPatient.genderIdentity || ''}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, genderIdentity: e.target.value })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Daily Screen Quota (Mins)</label>
+                  <input
+                    type="number"
+                    min={15}
+                    max={600}
+                    value={editingPatient.dailyScreenQuotaMinutes ?? 120}
+                    onChange={(e) =>
+                      setEditingPatient({
+                        ...editingPatient,
+                        dailyScreenQuotaMinutes: parseInt(e.target.value) || 120
+                      })
+                    }
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
+                  />
+                </div>
+              </div>
+
+              {patientSaveError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700 font-semibold">
+                  {patientSaveError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-3 border-t">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingPatient.isEnabled !== false}
+                    onChange={(e) => setEditingPatient({ ...editingPatient, isEnabled: e.target.checked })}
+                    className="rounded text-[#1672B9] h-4 w-4"
+                  />
+                  <span className="font-semibold text-slate-700">Account Enabled (Can Sign In)</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPatientModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingPatient}
+                    className="px-5 py-2.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold shadow-md cursor-pointer disabled:opacity-60"
+                  >
+                    {savingPatient ? 'Saving...' : 'Save Patient'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

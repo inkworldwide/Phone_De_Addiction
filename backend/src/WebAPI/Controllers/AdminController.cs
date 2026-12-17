@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ using PhoneDeAddiction.Infrastructure.Persistence;
 
 namespace PhoneDeAddiction.WebAPI.Controllers;
 
-[Authorize]
+[Authorize(Roles = "SuperAdmin,SuperAdministrator")]
 [ApiController]
 [Route("api/v1/admin")]
 public class AdminController : ControllerBase
@@ -196,34 +197,124 @@ public class AdminController : ControllerBase
         return Ok(ApiResponse<List<object>>.Ok(logs.Cast<object>().ToList()));
     }
 
+    // --- CLINICAL SPECIALTIES MASTER LIST ---
+    private static readonly string SpecialtiesFilePath = Path.Combine(AppContext.BaseDirectory, "clinical_specialties.json");
+    private static readonly object SpecialtiesLock = new();
+    private static readonly string[] DefaultSpecialties =
+    [
+        "Clinical Psychologist",
+        "Neuro-Psychiatrist",
+        "Behavioral Addiction Specialist",
+        "Adolescent Screen Counselor",
+        "Sleep & Circadian Medicine"
+    ];
+
+    [AllowAnonymous]
+    [HttpGet("specialties")]
+    public ActionResult<ApiResponse<List<string>>> GetSpecialties()
+    {
+        lock (SpecialtiesLock)
+        {
+            return Ok(ApiResponse<List<string>>.Ok(LoadOrInitSpecialties()));
+        }
+    }
+
+    [HttpPut("specialties")]
+    public ActionResult<ApiResponse<List<string>>> UpdateSpecialties([FromBody] List<string> specialties)
+    {
+        var cleaned = (specialties ?? new List<string>())
+            .Select(s => (s ?? string.Empty).Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (cleaned.Count == 0)
+            return BadRequest(ApiResponse<List<string>>.Fail("At least one clinical specialty is required."));
+
+        lock (SpecialtiesLock)
+        {
+            System.IO.File.WriteAllText(SpecialtiesFilePath, JsonSerializer.Serialize(cleaned, new JsonSerializerOptions { WriteIndented = true }));
+            return Ok(ApiResponse<List<string>>.Ok(cleaned, "Clinical specialties updated successfully."));
+        }
+    }
+
+    private static List<string> LoadOrInitSpecialties()
+    {
+        if (System.IO.File.Exists(SpecialtiesFilePath))
+        {
+            try
+            {
+                var json = System.IO.File.ReadAllText(SpecialtiesFilePath);
+                var parsed = JsonSerializer.Deserialize<List<string>>(json);
+                if (parsed != null && parsed.Count > 0) return parsed;
+            }
+            catch { }
+        }
+        var defaults = DefaultSpecialties.ToList();
+        System.IO.File.WriteAllText(SpecialtiesFilePath, JsonSerializer.Serialize(defaults, new JsonSerializerOptions { WriteIndented = true }));
+        return defaults;
+    }
+
+    private static PractitionerSpecialty MapSpecialtyEnum(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return PractitionerSpecialty.ClinicalPsychologist;
+        if (Enum.TryParse<PractitionerSpecialty>(raw.Replace(" ", ""), true, out var parsed)) return parsed;
+        var lower = raw.ToLowerInvariant();
+        if (lower.Contains("psychiatrist")) return PractitionerSpecialty.Psychiatrist;
+        if (lower.Contains("child") || lower.Contains("adolescent") || lower.Contains("youth") || lower.Contains("family"))
+            return PractitionerSpecialty.ChildPsychologist;
+        if (lower.Contains("coach") || lower.Contains("habit"))
+            return PractitionerSpecialty.BehavioralAddictionCoach;
+        return PractitionerSpecialty.ClinicalPsychologist;
+    }
+
+    private static string FormatSpecialtyDisplay(PractitionerSpecialty spec, string? custom)
+    {
+        if (!string.IsNullOrWhiteSpace(custom)) return custom.Trim();
+        return spec switch
+        {
+            PractitionerSpecialty.ClinicalPsychologist => "Clinical Psychologist",
+            PractitionerSpecialty.Psychiatrist => "Psychiatrist",
+            PractitionerSpecialty.ChildPsychologist => "Child & Adolescent Psychologist",
+            PractitionerSpecialty.BehavioralAddictionCoach => "Behavioral Addiction Coach",
+            _ => spec.ToString()
+        };
+    }
+
     // --- CLINICIANS CRUD FOR ADMIN ---
 
     [HttpGet("clinicians/all")]
     public async Task<ActionResult<ApiResponse<List<object>>>> GetAllClinicians()
     {
-        var list = await _db.Practitioners
+        var clinicians = await _db.Practitioners
             .Include(p => p.User)
             .ThenInclude(u => u!.Profile)
             .Include(p => p.Appointments)
             .OrderBy(p => p.User!.Profile!.DisplayName)
-            .Select(p => new
-            {
-                p.Id,
-                UserId = p.UserId,
-                Name = p.User!.Profile!.DisplayName,
-                Email = p.User.Email,
-                Specialty = p.Specialty.ToString(),
-                p.LicenseNumber,
-                p.LicenseAuthority,
-                p.YearsOfExperience,
-                p.ConsultationFee,
-                p.Currency,
-                p.Bio,
-                p.VideoIntroUrl,
-                Status = p.VerificationStatus.ToString(),
-                TotalSessions = p.Appointments.Count
-            })
             .ToListAsync();
+
+        var list = clinicians.Select(p => new
+        {
+            p.Id,
+            UserId = p.UserId,
+            Name = p.User?.Profile?.DisplayName ?? p.User?.Email ?? "Specialist",
+            Email = p.User?.Email ?? "",
+            Phone = p.User?.PhoneNumber ?? "+91 98765 43210",
+            Specialty = FormatSpecialtyDisplay(p.Specialty, p.CustomSpecialty),
+            p.LicenseNumber,
+            p.LicenseAuthority,
+            p.YearsOfExperience,
+            p.ConsultationFee,
+            p.Currency,
+            p.Bio,
+            p.VideoIntroUrl,
+            PhotoUrl = p.VideoIntroUrl,
+            Status = p.VerificationStatus.ToString(),
+            AccountStatus = p.User?.Status.ToString() ?? "Active",
+            IsEnabled = p.VerificationStatus == VerificationStatus.Verified && (p.User == null || p.User.Status == AccountStatus.Active),
+            TotalSessions = p.Appointments.Count,
+            CreatedAtUtc = p.CreatedAtUtc
+        }).ToList();
 
         return Ok(ApiResponse<List<object>>.Ok(list.Cast<object>().ToList()));
     }
@@ -237,10 +328,13 @@ public class AdminController : ControllerBase
 
         if (user == null)
         {
+            var initialPassword = string.IsNullOrWhiteSpace(req.Password) ? "Secret123!" : req.Password.Trim();
             user = new User
             {
                 Email = req.Email.ToLower().Trim(),
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Secret123!"),
+                PhoneNumber = req.Phone ?? string.Empty,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(initialPassword),
+                SecurityStamp = initialPassword == "Secret123!" ? Guid.NewGuid().ToString() : $"PWD_SET_{Guid.NewGuid():N}",
                 Cohort = UserCohort.Staff,
                 Status = AccountStatus.Active,
                 IsEmailVerified = true,
@@ -251,20 +345,27 @@ public class AdminController : ControllerBase
                     DisplayName = req.Name
                 }
             };
-            var roleName = req.Specialty.Contains("Psychiatrist") ? "Psychiatrist" : "Psychologist";
+            var roleName = req.Specialty.Contains("Psychiatrist", StringComparison.OrdinalIgnoreCase) ? "Psychiatrist" : "Psychologist";
             var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == roleName) ?? new Role { Name = roleName };
             user.UserRoles.Add(new UserRole { Role = role });
             await _db.Users.AddAsync(user);
             await _db.SaveChangesAsync();
         }
+        else if (await _db.Practitioners.AnyAsync(p => p.UserId == user.Id))
+        {
+            return BadRequest(ApiResponse<object>.Fail($"A clinician profile with email {req.Email} already exists."));
+        }
 
-        if (Enum.TryParse<PractitionerSpecialty>(req.Specialty, true, out var spec) == false)
-            spec = PractitionerSpecialty.ClinicalPsychologist;
+        var spec = MapSpecialtyEnum(req.Specialty);
+        var customSpecialty = string.IsNullOrWhiteSpace(req.Specialty)
+            ? FormatSpecialtyDisplay(spec, null)
+            : req.Specialty.Trim();
 
         var practitioner = new Practitioner
         {
             UserId = user.Id,
             Specialty = spec,
+            CustomSpecialty = customSpecialty,
             LicenseNumber = req.LicenseNumber ?? $"RCI-{Guid.NewGuid().ToString("N")[..6]}",
             LicenseAuthority = "Medical Council / RCI",
             YearsOfExperience = req.YearsOfExperience > 0 ? req.YearsOfExperience : 5,
@@ -290,7 +391,7 @@ public class AdminController : ControllerBase
         await _db.Practitioners.AddAsync(practitioner);
         await _db.SaveChangesAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { practitioner.Id, req.Name, req.Email, Specialty = spec.ToString() }, "Clinician registered and verified successfully."));
+        return Ok(ApiResponse<object>.Ok(new { practitioner.Id, req.Name, req.Email, Specialty = customSpecialty }, "Clinician registered and verified successfully."));
     }
 
     [HttpPut("clinicians/{id}")]
@@ -304,41 +405,543 @@ public class AdminController : ControllerBase
         if (p == null)
             return NotFound(ApiResponse<object>.Fail("Practitioner not found."));
 
-        if (!string.IsNullOrEmpty(req.Name) && p.User?.Profile != null)
+        if (!string.IsNullOrWhiteSpace(req.Name) && p.User != null)
         {
-            p.User.Profile.DisplayName = req.Name;
+            var trimmedName = req.Name.Trim();
+            if (p.User.Profile == null)
+            {
+                p.User.Profile = new UserProfile
+                {
+                    UserId = p.User.Id,
+                    FirstName = trimmedName.Split(' ').FirstOrDefault() ?? trimmedName,
+                    LastName = trimmedName.Contains(' ') ? trimmedName.Substring(trimmedName.IndexOf(' ') + 1) : "",
+                    DisplayName = trimmedName
+                };
+            }
+            else
+            {
+                p.User.Profile.DisplayName = trimmedName;
+                p.User.Profile.FirstName = trimmedName.Split(' ').FirstOrDefault() ?? trimmedName;
+                p.User.Profile.LastName = trimmedName.Contains(' ') ? trimmedName.Substring(trimmedName.IndexOf(' ') + 1) : "";
+            }
         }
 
-        if (!string.IsNullOrEmpty(req.Specialty) && Enum.TryParse<PractitionerSpecialty>(req.Specialty, true, out var spec))
+        if (req.Phone != null && p.User != null)
         {
-            p.Specialty = spec;
+            p.User.PhoneNumber = req.Phone.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.Email) && p.User != null)
+        {
+            var nextEmail = req.Email.Trim().ToLower();
+            if (!string.Equals(nextEmail, p.User.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                if (await _db.Users.AnyAsync(u => u.Id != p.User.Id && u.Email.ToLower() == nextEmail))
+                    return BadRequest(ApiResponse<object>.Fail($"Login email '{req.Email}' is already used by another account."));
+                p.User.Email = nextEmail;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.NewPassword) && p.User != null)
+        {
+            if (req.NewPassword.Trim().Length < 6)
+                return BadRequest(ApiResponse<object>.Fail("New password must be at least 6 characters."));
+            p.User.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword.Trim());
+            p.User.SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.Specialty))
+        {
+            p.Specialty = MapSpecialtyEnum(req.Specialty);
+            p.CustomSpecialty = req.Specialty.Trim();
         }
 
         if (req.YearsOfExperience.HasValue) p.YearsOfExperience = req.YearsOfExperience.Value;
         if (req.ConsultationFee.HasValue) p.ConsultationFee = req.ConsultationFee.Value;
-        if (!string.IsNullOrEmpty(req.Bio)) p.Bio = req.Bio;
-        if (!string.IsNullOrEmpty(req.LicenseNumber)) p.LicenseNumber = req.LicenseNumber;
-
-        if (!string.IsNullOrEmpty(req.Status) && Enum.TryParse<VerificationStatus>(req.Status, true, out var stat))
+        if (req.Bio != null) p.Bio = req.Bio.Trim();
+        if (req.LicenseNumber != null) p.LicenseNumber = req.LicenseNumber.Trim();
+        if (req.VideoIntroUrl != null)
         {
-            p.VerificationStatus = stat;
+            p.VideoIntroUrl = string.IsNullOrWhiteSpace(req.VideoIntroUrl) ? null : req.VideoIntroUrl.Trim();
+        }
+
+        if (!string.IsNullOrEmpty(req.Status))
+        {
+            if (req.Status.Equals("Disabled", StringComparison.OrdinalIgnoreCase) || req.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+            {
+                p.VerificationStatus = VerificationStatus.PendingSubmission;
+                if (p.User != null) p.User.Status = AccountStatus.Suspended;
+            }
+            else if (Enum.TryParse<VerificationStatus>(req.Status, true, out var stat))
+            {
+                p.VerificationStatus = stat;
+                if (p.User != null)
+                {
+                    p.User.Status = stat == VerificationStatus.Verified ? AccountStatus.Active : AccountStatus.Suspended;
+                }
+            }
         }
 
         await _db.SaveChangesAsync();
-        return Ok(ApiResponse<object>.Ok(new { p.Id, Status = p.VerificationStatus.ToString() }, "Clinician details updated successfully."));
+        var isEnabled = p.VerificationStatus == VerificationStatus.Verified && (p.User == null || p.User.Status == AccountStatus.Active);
+        return Ok(ApiResponse<object>.Ok(new { p.Id, Specialty = FormatSpecialtyDisplay(p.Specialty, p.CustomSpecialty), Status = p.VerificationStatus.ToString(), IsEnabled = isEnabled }, "Clinician details updated successfully."));
+    }
+
+    [HttpPut("clinicians/{id}/toggle-status")]
+    public async Task<ActionResult<ApiResponse<object>>> ToggleClinicianStatus(Guid id, [FromQuery] bool? enable = null)
+    {
+        var p = await _db.Practitioners
+            .Include(x => x.User)
+            .FirstOrDefaultAsync(x => x.Id == id);
+        if (p == null)
+            return NotFound(ApiResponse<object>.Fail("Practitioner not found."));
+
+        var currentlyEnabled = p.VerificationStatus == VerificationStatus.Verified && (p.User == null || p.User.Status == AccountStatus.Active);
+        var nextEnabled = enable ?? !currentlyEnabled;
+
+        p.VerificationStatus = nextEnabled ? VerificationStatus.Verified : VerificationStatus.PendingSubmission;
+        if (p.User != null)
+        {
+            p.User.Status = nextEnabled ? AccountStatus.Active : AccountStatus.Suspended;
+        }
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            p.Id,
+            IsEnabled = nextEnabled,
+            Status = p.VerificationStatus.ToString(),
+            AccountStatus = p.User?.Status.ToString() ?? "Active"
+        }, nextEnabled ? "Clinician enabled successfully." : "Clinician disabled successfully."));
     }
 
     [HttpDelete("clinicians/{id}")]
     public async Task<ActionResult<ApiResponse<object>>> DeleteClinician(Guid id)
     {
-        var p = await _db.Practitioners.FirstOrDefaultAsync(p => p.Id == id);
+        var p = await _db.Practitioners
+            .Include(x => x.User)
+            .FirstOrDefaultAsync(x => x.Id == id);
         if (p == null)
             return NotFound(ApiResponse<object>.Fail("Practitioner not found."));
 
+        var practitionerCases = await _db.ClinicalCases.Where(c => c.PractitionerId == id).ToListAsync();
+        var caseIds = practitionerCases.Select(c => c.Id).ToList();
+        if (caseIds.Count > 0)
+        {
+            _db.ClinicalNotes.RemoveRange(_db.ClinicalNotes.Where(n => caseIds.Contains(n.ClinicalCaseId)));
+            _db.Prescriptions.RemoveRange(_db.Prescriptions.Where(rx => caseIds.Contains(rx.ClinicalCaseId)));
+            _db.ClinicalCases.RemoveRange(practitionerCases);
+        }
+
+        var practitionerAppts = await _db.Appointments.Where(a => a.PractitionerId == id).ToListAsync();
+        if (practitionerAppts.Count > 0)
+        {
+            var apptIds = practitionerAppts.Select(a => a.Id).ToList();
+            _db.ConsultationSessions.RemoveRange(_db.ConsultationSessions.Where(s => apptIds.Contains(s.AppointmentId)));
+            _db.Appointments.RemoveRange(practitionerAppts);
+        }
+
+        _db.PractitionerAvailabilities.RemoveRange(_db.PractitionerAvailabilities.Where(a => a.PractitionerId == id));
+        _db.PractitionerPayouts.RemoveRange(_db.PractitionerPayouts.Where(pp => pp.PractitionerId == id));
         _db.Practitioners.Remove(p);
         await _db.SaveChangesAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { Id = id }, "Practitioner removed from clinical directory."));
+        if (p.User != null && (p.User.Cohort == UserCohort.Staff || p.User.Cohort == UserCohort.Clinician))
+        {
+            await PurgeUserWithRelationsAsync(p.UserId);
+        }
+
+        return Ok(ApiResponse<object>.Ok(new { Id = id }, "Clinician permanently removed from clinical directory."));
+    }
+
+    // --- PATIENTS & GUARDIANS CRUD + ENABLE/DISABLE FOR ADMIN ---
+
+    [HttpGet("patients")]
+    public async Task<ActionResult<ApiResponse<List<object>>>> GetAllPatientsAdmin()
+    {
+        var patientCohorts = new[] { UserCohort.Adult, UserCohort.Parent, UserCohort.Child, UserCohort.Teen };
+        var users = await _db.Users
+            .Include(u => u.Profile)
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .Where(u => patientCohorts.Contains(u.Cohort))
+            .OrderByDescending(u => u.CreatedAtUtc)
+            .ToListAsync();
+
+        var userIds = users.Select(u => u.Id).ToList();
+
+        var assessmentCounts = await _db.AssessmentResults
+            .Where(r => userIds.Contains(r.UserId))
+            .GroupBy(r => r.UserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count);
+
+        var appointmentCounts = await _db.Appointments
+            .Where(a => userIds.Contains(a.PatientUserId))
+            .GroupBy(a => a.PatientUserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count);
+
+        var list = users.Select(u => new
+        {
+            u.Id,
+            Email = u.Email,
+            PhoneNumber = u.PhoneNumber ?? string.Empty,
+            FirstName = u.Profile?.FirstName ?? string.Empty,
+            LastName = u.Profile?.LastName ?? string.Empty,
+            DisplayName = u.Profile?.DisplayName ?? u.Email,
+            Cohort = u.Cohort.ToString(),
+            GenderIdentity = u.Profile?.GenderIdentity ?? "Prefer not to say",
+            DailyScreenQuotaMinutes = u.Profile?.DailyScreenQuotaMinutes ?? 120,
+            IsAnonymous = u.Profile?.IsAnonymous ?? false,
+            Status = u.Status.ToString(),
+            IsEnabled = u.Status == AccountStatus.Active,
+            AssessmentsCount = assessmentCounts.TryGetValue(u.Id, out var ac) ? ac : 0,
+            AppointmentsCount = appointmentCounts.TryGetValue(u.Id, out var apc) ? apc : 0,
+            CreatedAtUtc = u.CreatedAtUtc
+        }).ToList();
+
+        return Ok(ApiResponse<List<object>>.Ok(list.Cast<object>().ToList()));
+    }
+
+    [HttpGet("patients/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> GetPatientDetailAdmin(Guid id)
+    {
+        var u = await _db.Users
+            .Include(x => x.Profile)
+            .Include(x => x.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(x => x.Id == id);
+
+        if (u == null)
+            return NotFound(ApiResponse<object>.Fail("Patient account not found."));
+
+        var assessments = await _db.AssessmentResults
+            .Where(r => r.UserId == id)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Take(15)
+            .Select(r => new
+            {
+                r.Id,
+                Code = r.AssessmentCode.ToString(),
+                r.TotalScore,
+                r.MaxPossibleScore,
+                Severity = r.Severity.ToString(),
+                r.SeverityLabel,
+                r.ClinicalInterpretation,
+                Date = r.CreatedAtUtc
+            })
+            .ToListAsync();
+
+        var appointments = await _db.Appointments
+            .Include(a => a.Practitioner)
+            .ThenInclude(p => p!.User)
+            .ThenInclude(pu => pu!.Profile)
+            .Where(a => a.PatientUserId == id)
+            .OrderByDescending(a => a.ScheduledStartUtc)
+            .Take(15)
+            .Select(a => new
+            {
+                a.Id,
+                DoctorName = a.Practitioner != null && a.Practitioner.User != null && a.Practitioner.User.Profile != null
+                    ? a.Practitioner.User.Profile.DisplayName
+                    : "Clinician",
+                a.ScheduledStartUtc,
+                a.DurationMinutes,
+                Status = a.Status.ToString()
+            })
+            .ToListAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            u.Id,
+            u.Email,
+            PhoneNumber = u.PhoneNumber ?? string.Empty,
+            FirstName = u.Profile?.FirstName ?? string.Empty,
+            LastName = u.Profile?.LastName ?? string.Empty,
+            DisplayName = u.Profile?.DisplayName ?? u.Email,
+            Cohort = u.Cohort.ToString(),
+            GenderIdentity = u.Profile?.GenderIdentity ?? "Prefer not to say",
+            DailyScreenQuotaMinutes = u.Profile?.DailyScreenQuotaMinutes ?? 120,
+            IsAnonymous = u.Profile?.IsAnonymous ?? false,
+            Status = u.Status.ToString(),
+            IsEnabled = u.Status == AccountStatus.Active,
+            u.CreatedAtUtc,
+            Assessments = assessments,
+            Appointments = appointments
+        }));
+    }
+
+    [HttpPost("patients")]
+    public async Task<ActionResult<ApiResponse<object>>> CreatePatientAdmin([FromBody] CreatePatientAdminRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.FirstName))
+            return BadRequest(ApiResponse<object>.Fail("First name and email are required."));
+
+        var emailNorm = req.Email.ToLower().Trim();
+        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == emailNorm))
+            return BadRequest(ApiResponse<object>.Fail($"An account with email {req.Email} already exists."));
+
+        if (!Enum.TryParse<UserCohort>(req.Cohort ?? "Adult", true, out var cohort))
+            cohort = UserCohort.Adult;
+
+        var password = string.IsNullOrWhiteSpace(req.Password) ? "Secret123!" : req.Password.Trim();
+        var displayName = string.IsNullOrWhiteSpace(req.DisplayName)
+            ? $"{req.FirstName.Trim()} {req.LastName?.Trim()}".Trim()
+            : req.DisplayName.Trim();
+
+        var roleName = cohort switch
+        {
+            UserCohort.Parent => "ParentGuardian",
+            UserCohort.Teen => "TeenagerUser",
+            UserCohort.Child => "ChildUser",
+            _ => "AdultPatient"
+        };
+
+        var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == roleName) ?? new Role { Name = roleName };
+
+        var user = new User
+        {
+            Email = emailNorm,
+            PhoneNumber = req.PhoneNumber?.Trim(),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            SecurityStamp = password == "Secret123!" ? Guid.NewGuid().ToString() : $"PWD_SET_{Guid.NewGuid():N}",
+            Cohort = cohort,
+            Status = AccountStatus.Active,
+            IsEmailVerified = true,
+            Profile = new UserProfile
+            {
+                FirstName = req.FirstName.Trim(),
+                LastName = req.LastName?.Trim() ?? string.Empty,
+                DisplayName = displayName,
+                GenderIdentity = req.GenderIdentity?.Trim() ?? "Other",
+                DailyScreenQuotaMinutes = req.DailyScreenQuotaMinutes > 0 ? req.DailyScreenQuotaMinutes : 120,
+                IsAnonymous = req.IsAnonymous
+            }
+        };
+        user.UserRoles.Add(new UserRole { Role = role });
+
+        await _db.Users.AddAsync(user);
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Id,
+            user.Email,
+            DisplayName = displayName,
+            Cohort = user.Cohort.ToString(),
+            Status = user.Status.ToString(),
+            IsEnabled = true
+        }, "Patient registered successfully."));
+    }
+
+    [HttpPut("patients/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdatePatientAdmin(Guid id, [FromBody] UpdatePatientAdminRequest req)
+    {
+        var u = await _db.Users
+            .Include(x => x.Profile)
+            .FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null)
+            return NotFound(ApiResponse<object>.Fail("Patient account not found."));
+
+        if (req.PhoneNumber != null) u.PhoneNumber = req.PhoneNumber.Trim();
+
+        if (!string.IsNullOrWhiteSpace(req.Email))
+        {
+            var nextEmail = req.Email.Trim().ToLower();
+            if (!string.Equals(nextEmail, u.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                if (await _db.Users.AnyAsync(other => other.Id != u.Id && other.Email.ToLower() == nextEmail))
+                    return BadRequest(ApiResponse<object>.Fail($"Login email '{req.Email}' is already used by another account."));
+                u.Email = nextEmail;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.NewPassword))
+        {
+            if (req.NewPassword.Trim().Length < 6)
+                return BadRequest(ApiResponse<object>.Fail("New password must be at least 6 characters."));
+            u.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword.Trim());
+            u.SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.Cohort) && Enum.TryParse<UserCohort>(req.Cohort, true, out var cohort))
+        {
+            u.Cohort = cohort;
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.Status))
+        {
+            if (req.Status.Equals("Disabled", StringComparison.OrdinalIgnoreCase) || req.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+                u.Status = AccountStatus.Suspended;
+            else if (req.Status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                u.Status = AccountStatus.Active;
+            else if (Enum.TryParse<AccountStatus>(req.Status, true, out var parsedStatus))
+                u.Status = parsedStatus;
+        }
+
+        if (u.Profile == null)
+        {
+            u.Profile = new UserProfile
+            {
+                UserId = u.Id,
+                FirstName = req.FirstName?.Trim() ?? "Patient",
+                LastName = req.LastName?.Trim() ?? string.Empty,
+                DisplayName = req.DisplayName?.Trim() ?? u.Email
+            };
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(req.FirstName)) u.Profile.FirstName = req.FirstName.Trim();
+            if (req.LastName != null) u.Profile.LastName = req.LastName.Trim();
+            if (!string.IsNullOrWhiteSpace(req.DisplayName))
+            {
+                u.Profile.DisplayName = req.DisplayName.Trim();
+            }
+            else if (!string.IsNullOrWhiteSpace(req.FirstName))
+            {
+                u.Profile.DisplayName = $"{u.Profile.FirstName} {u.Profile.LastName}".Trim();
+            }
+
+            if (req.GenderIdentity != null) u.Profile.GenderIdentity = req.GenderIdentity.Trim();
+            if (req.DailyScreenQuotaMinutes.HasValue && req.DailyScreenQuotaMinutes.Value > 0)
+                u.Profile.DailyScreenQuotaMinutes = req.DailyScreenQuotaMinutes.Value;
+            if (req.IsAnonymous.HasValue) u.Profile.IsAnonymous = req.IsAnonymous.Value;
+        }
+
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            u.Id,
+            u.Email,
+            DisplayName = u.Profile.DisplayName,
+            Cohort = u.Cohort.ToString(),
+            Status = u.Status.ToString(),
+            IsEnabled = u.Status == AccountStatus.Active
+        }, "Patient profile updated successfully."));
+    }
+
+    [HttpPut("patients/{id}/toggle-status")]
+    public async Task<ActionResult<ApiResponse<object>>> TogglePatientStatus(Guid id, [FromQuery] bool? enable = null)
+    {
+        var u = await _db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (u == null)
+            return NotFound(ApiResponse<object>.Fail("Patient account not found."));
+
+        var nextEnabled = enable ?? (u.Status != AccountStatus.Active);
+        u.Status = nextEnabled ? AccountStatus.Active : AccountStatus.Suspended;
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            u.Id,
+            IsEnabled = nextEnabled,
+            Status = u.Status.ToString()
+        }, nextEnabled ? "Patient account enabled successfully." : "Patient account disabled successfully."));
+    }
+
+    [HttpDelete("patients/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeletePatientAdmin(Guid id)
+    {
+        var exists = await _db.Users.AnyAsync(x => x.Id == id);
+        if (!exists)
+            return NotFound(ApiResponse<object>.Fail("Patient account not found."));
+
+        await PurgeUserWithRelationsAsync(id);
+        return Ok(ApiResponse<object>.Ok(new { Id = id }, "Patient account permanently deleted."));
+    }
+
+    private async Task PurgeUserWithRelationsAsync(Guid userId)
+    {
+        var sessionIds = await _db.AssessmentSessions
+            .Where(s => s.UserId == userId)
+            .Select(s => s.Id)
+            .ToListAsync();
+        if (sessionIds.Count > 0)
+        {
+            _db.AssessmentResponses.RemoveRange(_db.AssessmentResponses.Where(r => sessionIds.Contains(r.AssessmentSessionId)));
+        }
+
+        var resultIds = await _db.AssessmentResults
+            .Where(r => r.UserId == userId)
+            .Select(r => r.Id)
+            .ToListAsync();
+        if (resultIds.Count > 0)
+        {
+            _db.ClinicalEscalations.RemoveRange(_db.ClinicalEscalations.Where(e => resultIds.Contains(e.AssessmentResultId)));
+            _db.AssessmentResults.RemoveRange(_db.AssessmentResults.Where(r => r.UserId == userId));
+        }
+
+        if (sessionIds.Count > 0)
+        {
+            _db.AssessmentSessions.RemoveRange(_db.AssessmentSessions.Where(s => s.UserId == userId));
+        }
+
+        var patientCases = await _db.ClinicalCases.Where(c => c.PatientUserId == userId).ToListAsync();
+        var caseIds = patientCases.Select(c => c.Id).ToList();
+        if (caseIds.Count > 0)
+        {
+            _db.ClinicalNotes.RemoveRange(_db.ClinicalNotes.Where(n => caseIds.Contains(n.ClinicalCaseId)));
+            _db.Prescriptions.RemoveRange(_db.Prescriptions.Where(rx => caseIds.Contains(rx.ClinicalCaseId)));
+            _db.ClinicalCases.RemoveRange(patientCases);
+        }
+
+        var userAppts = await _db.Appointments.Where(a => a.PatientUserId == userId).ToListAsync();
+        if (userAppts.Count > 0)
+        {
+            var apptIds = userAppts.Select(a => a.Id).ToList();
+            _db.ConsultationSessions.RemoveRange(_db.ConsultationSessions.Where(s => apptIds.Contains(s.AppointmentId)));
+            _db.Appointments.RemoveRange(userAppts);
+        }
+
+        var linkIds = await _db.ParentChildLinks
+            .Where(l => l.ParentUserId == userId || l.ChildUserId == userId)
+            .Select(l => l.Id)
+            .ToListAsync();
+        if (linkIds.Count > 0)
+        {
+            _db.ScreenTimeRequests.RemoveRange(_db.ScreenTimeRequests.Where(r => linkIds.Contains(r.ParentChildLinkId)));
+            _db.FamilyPacts.RemoveRange(_db.FamilyPacts.Where(f => linkIds.Contains(f.ParentChildLinkId)));
+            _db.BehavioralIncidents.RemoveRange(_db.BehavioralIncidents.Where(b => linkIds.Contains(b.ParentChildLinkId)));
+            _db.ParentChildLinks.RemoveRange(_db.ParentChildLinks.Where(l => linkIds.Contains(l.Id)));
+        }
+
+        _db.CBTProgresses.RemoveRange(_db.CBTProgresses.Where(x => x.UserId == userId));
+        _db.UrgeSurfingLogs.RemoveRange(_db.UrgeSurfingLogs.Where(x => x.UserId == userId));
+        _db.FocusSessions.RemoveRange(_db.FocusSessions.Where(x => x.UserId == userId));
+        _db.ScreenTimeLogs.RemoveRange(_db.ScreenTimeLogs.Where(x => x.UserId == userId));
+        _db.UserStreaks.RemoveRange(_db.UserStreaks.Where(x => x.UserId == userId));
+        _db.RewardTransactions.RemoveRange(_db.RewardTransactions.Where(x => x.UserId == userId));
+        _db.VirtualForests.RemoveRange(_db.VirtualForests.Where(x => x.UserId == userId));
+        _db.RealTreePledges.RemoveRange(_db.RealTreePledges.Where(x => x.UserId == userId));
+
+        var donationIds = await _db.Donations.Where(d => d.DonorUserId == userId).Select(d => d.Id).ToListAsync();
+        if (donationIds.Count > 0)
+        {
+            _db.TaxReceipts80G.RemoveRange(_db.TaxReceipts80G.Where(x => donationIds.Contains(x.DonationId)));
+            _db.Donations.RemoveRange(_db.Donations.Where(x => donationIds.Contains(x.Id)));
+        }
+
+        var paymentIds = await _db.Payments.Where(p => p.UserId == userId).Select(p => p.Id).ToListAsync();
+        if (paymentIds.Count > 0)
+        {
+            _db.Invoices.RemoveRange(_db.Invoices.Where(x => paymentIds.Contains(x.PaymentId)));
+            _db.Payments.RemoveRange(_db.Payments.Where(x => paymentIds.Contains(x.Id)));
+        }
+
+        _db.UserConsents.RemoveRange(_db.UserConsents.Where(x => x.UserId == userId));
+        _db.UserRoles.RemoveRange(_db.UserRoles.Where(x => x.UserId == userId));
+        _db.AuditLogs.RemoveRange(_db.AuditLogs.Where(x => x.UserId == userId));
+        _db.UserProfiles.RemoveRange(_db.UserProfiles.Where(x => x.UserId == userId));
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user != null)
+        {
+            _db.Users.Remove(user);
+        }
+
+        await _db.SaveChangesAsync();
     }
 
     // --- ASSESSMENTS CRUD FOR ADMIN ---
@@ -592,7 +1195,9 @@ public record CreateClinicianRequest(
     decimal ConsultationFee,
     string? Bio,
     string? LicenseNumber,
-    string? VideoIntroUrl
+    string? VideoIntroUrl,
+    string? Password = null,
+    string? Phone = null
 );
 
 public record UpdateClinicianRequest(
@@ -602,7 +1207,11 @@ public record UpdateClinicianRequest(
     decimal? ConsultationFee,
     string? Bio,
     string? LicenseNumber,
-    string? Status
+    string? Status,
+    string? VideoIntroUrl = null,
+    string? Phone = null,
+    string? Email = null,
+    string? NewPassword = null
 );
 
 public record CreateAssessmentAdminRequest(
@@ -646,4 +1255,31 @@ public record UpdateAssessmentQuestionRequest(
     int? DisplayOrder,
     string? HelpTooltip,
     bool? IsCriticalSafetyTrigger
+);
+
+public record CreatePatientAdminRequest(
+    string FirstName,
+    string? LastName,
+    string? DisplayName,
+    string Email,
+    string? Password,
+    string? PhoneNumber,
+    string? Cohort,
+    string? GenderIdentity,
+    int DailyScreenQuotaMinutes = 120,
+    bool IsAnonymous = false
+);
+
+public record UpdatePatientAdminRequest(
+    string? FirstName,
+    string? LastName,
+    string? DisplayName,
+    string? PhoneNumber,
+    string? Cohort,
+    string? GenderIdentity,
+    int? DailyScreenQuotaMinutes,
+    bool? IsAnonymous,
+    string? Status,
+    string? Email = null,
+    string? NewPassword = null
 );

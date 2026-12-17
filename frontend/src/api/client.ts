@@ -1,4 +1,4 @@
-import { UserSession, PlatformVisibilitySettings } from '../types';
+import { UserSession, PlatformVisibilitySettings, HeaderContentSettings } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -37,6 +37,118 @@ export function getStoredPlatformVisibility(): PlatformVisibilitySettings {
 
 export function savePlatformVisibility(settings: PlatformVisibilitySettings) {
   localStorage.setItem('phonedetox_visibility_settings', JSON.stringify(settings));
+}
+
+export const DEFAULT_CLINICAL_SPECIALTIES: string[] = [
+  'Clinical Psychologist',
+  'Neuro-Psychiatrist',
+  'Behavioral Addiction Specialist',
+  'Adolescent Screen Counselor',
+  'Sleep & Circadian Medicine'
+];
+
+export function getStoredClinicalSpecialties(): string[] {
+  const raw = localStorage.getItem('phonedetox_clinical_specialties');
+  if (!raw) return DEFAULT_CLINICAL_SPECIALTIES;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // ignore parse failure
+  }
+  return DEFAULT_CLINICAL_SPECIALTIES;
+}
+
+export function saveStoredClinicalSpecialties(specialties: string[]) {
+  localStorage.setItem('phonedetox_clinical_specialties', JSON.stringify(specialties));
+}
+
+export const defaultHeaderContent: HeaderContentSettings = {
+  hoursLabel: 'Hours:',
+  hoursText: 'Mon – Sat: 8:00 AM – 8:00 PM IST',
+  complianceText: 'HIPAA & India DPDP Act 2023 Compliant',
+  crisisLabel: '24/7 Crisis Hotline:',
+  crisisHotline: '14416 (Tele-MANAS) / 988',
+  followUsLabel: 'Follow Us:',
+  youtubeUrl: 'https://youtube.com',
+  linkedinUrl: 'https://linkedin.com',
+  xUrl: 'https://x.com',
+  logoUrl: '/images/logo.png',
+  logoAlt: 'PhoneDeAddict - Digital Behavioral Health Clinic',
+  emailCardLabel: 'EMAIL CONSULTATION',
+  emailAddress: 'care@phonedetox.org',
+  helplineCardLabel: '24/7 HELPLINE',
+  helplineNumber: '(011) 14416 / 988'
+};
+
+export function normalizeHeaderContent(cms?: any): HeaderContentSettings {
+  const hc = cms?.headerConfig || cms?.HeaderConfig || {};
+  const ch = cms?.crisisHelpdesk || cms?.CrisisHelpdesk || {};
+  return {
+    hoursLabel: hc.hoursLabel ?? hc.HoursLabel ?? defaultHeaderContent.hoursLabel,
+    hoursText:
+      hc.hoursText ??
+      hc.HoursText ??
+      ch.operatingHours ??
+      ch.OperatingHours ??
+      defaultHeaderContent.hoursText,
+    complianceText:
+      hc.complianceText ??
+      hc.ComplianceText ??
+      ch.complianceBadge ??
+      ch.ComplianceBadge ??
+      defaultHeaderContent.complianceText,
+    crisisLabel: hc.crisisLabel ?? hc.CrisisLabel ?? defaultHeaderContent.crisisLabel,
+    crisisHotline:
+      hc.crisisHotline ??
+      hc.CrisisHotline ??
+      defaultHeaderContent.crisisHotline,
+    followUsLabel: hc.followUsLabel ?? hc.FollowUsLabel ?? defaultHeaderContent.followUsLabel,
+    youtubeUrl: hc.youtubeUrl ?? hc.YoutubeUrl ?? defaultHeaderContent.youtubeUrl,
+    linkedinUrl: hc.linkedinUrl ?? hc.LinkedInUrl ?? hc.linkedinUrl ?? defaultHeaderContent.linkedinUrl,
+    xUrl: hc.xUrl ?? hc.XUrl ?? defaultHeaderContent.xUrl,
+    logoUrl: hc.logoUrl ?? hc.LogoUrl ?? defaultHeaderContent.logoUrl,
+    logoAlt: hc.logoAlt ?? hc.LogoAlt ?? defaultHeaderContent.logoAlt,
+    emailCardLabel: hc.emailCardLabel ?? hc.EmailCardLabel ?? defaultHeaderContent.emailCardLabel,
+    emailAddress:
+      hc.emailAddress ??
+      hc.EmailAddress ??
+      ch.email ??
+      ch.Email ??
+      defaultHeaderContent.emailAddress,
+    helplineCardLabel:
+      hc.helplineCardLabel ?? hc.HelplineCardLabel ?? defaultHeaderContent.helplineCardLabel,
+    helplineNumber:
+      hc.helplineNumber ??
+      hc.HelplineNumber ??
+      ch.phone ??
+      ch.Phone ??
+      defaultHeaderContent.helplineNumber
+  };
+}
+
+export function getStoredHeaderContent(): HeaderContentSettings {
+  const raw = localStorage.getItem('phonedetox_header_content');
+  if (!raw) return defaultHeaderContent;
+  try {
+    return { ...defaultHeaderContent, ...JSON.parse(raw) };
+  } catch {
+    return defaultHeaderContent;
+  }
+}
+
+export function saveHeaderContent(settings: HeaderContentSettings) {
+  localStorage.setItem('phonedetox_header_content', JSON.stringify(settings));
+  window.dispatchEvent(new CustomEvent('phonedetox_header_updated'));
+}
+
+export function subscribeHeaderContent(listener: () => void): () => void {
+  window.addEventListener('phonedetox_header_updated', listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    window.removeEventListener('phonedetox_header_updated', listener);
+    window.removeEventListener('storage', listener);
+  };
 }
 
 export function getStoredSession(): UserSession | null {
@@ -107,6 +219,22 @@ export const api = {
       body: JSON.stringify(req)
     }),
   getCurrentUser: () => request<any>('/auth/me'),
+  updateMyProfile: (data: {
+    email?: string;
+    displayName?: string;
+    firstName?: string;
+    lastName?: string;
+    phoneNumber?: string;
+  }) =>
+    request<any>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  changeMyPassword: (currentPassword: string, newPassword: string) =>
+    request<any>('/auth/change-password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword })
+    }),
 
   // Assessments
   getAssessments: () => request<any[]>('/assessments'),
@@ -158,10 +286,33 @@ export const api = {
   getPractitioners: (specialty?: string) =>
     request<any[]>(`/consultations/practitioners${specialty ? `?specialty=${specialty}` : ''}`),
   getPractitionerById: (id: string) => request<any>(`/consultations/practitioners/${id}`),
+  getPractitionerSchedule: (id: string) =>
+    request<any>(`/consultations/practitioners/${id}/schedule`),
+  getPractitionerSlots: (id: string, date: string) =>
+    request<any>(`/consultations/practitioners/${id}/slots?date=${encodeURIComponent(date)}`),
+  updatePractitionerSchedule: (id: string, weeklyDays: any[]) =>
+    request<any>(`/consultations/practitioners/${id}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify({ weeklyDays })
+    }),
+  blockPractitionerSlot: (id: string, data: { date: string; slot?: string | null; reason?: string }) =>
+    request<any>(`/consultations/practitioners/${id}/block`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  unblockPractitionerSlot: (id: string, blockId: string) =>
+    request<any>(`/consultations/practitioners/${id}/block/${encodeURIComponent(blockId)}`, {
+      method: 'DELETE'
+    }),
   bookAppointment: (practitionerId: string, scheduledStartUtc: string) =>
     request<any>('/consultations/book', {
       method: 'POST',
       body: JSON.stringify({ practitionerId, scheduledStartUtc, durationMinutes: 45 })
+    }),
+  rescheduleAppointment: (id: string, newScheduledStartUtc: string, reason?: string) =>
+    request<any>(`/consultations/appointments/${id}/reschedule`, {
+      method: 'PUT',
+      body: JSON.stringify({ newScheduledStartUtc, reason })
     }),
   getMyAppointments: () => request<any[]>('/consultations/appointments'),
   joinSession: (id: string) => request<any>(`/consultations/${id}/join`, { method: 'POST' }),
@@ -253,6 +404,14 @@ export const api = {
     request<any>(`/admin/clinicians/${id}/verify?approve=${approve}`, { method: 'PUT' }),
   getAuditLogs: () => request<any[]>('/admin/audit-logs'),
 
+  // Master Data: Clinical Specialties Management
+  getSpecialties: () => request<string[]>('/admin/specialties'),
+  updateSpecialties: (specialties: string[]) =>
+    request<string[]>('/admin/specialties', {
+      method: 'PUT',
+      body: JSON.stringify(specialties)
+    }),
+
   // Master Data: Clinicians / Doctors Management
   getAllCliniciansAdmin: () => request<any[]>('/admin/clinicians/all'),
   createClinician: (data: any) =>
@@ -265,8 +424,32 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  toggleClinicianStatus: (id: string, enable?: boolean) =>
+    request<any>(`/admin/clinicians/${id}/toggle-status${typeof enable === 'boolean' ? `?enable=${enable}` : ''}`, {
+      method: 'PUT'
+    }),
   deleteClinician: (id: string) =>
     request<any>(`/admin/clinicians/${id}`, { method: 'DELETE' }),
+
+  // Master Data: Patients & Guardians Management
+  getAllPatientsAdmin: () => request<any[]>('/admin/patients'),
+  getPatientDetailAdmin: (id: string) => request<any>(`/admin/patients/${id}`),
+  createPatientAdmin: (data: any) =>
+    request<any>('/admin/patients', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updatePatientAdmin: (id: string, data: any) =>
+    request<any>(`/admin/patients/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  togglePatientStatus: (id: string, enable?: boolean) =>
+    request<any>(`/admin/patients/${id}/toggle-status${typeof enable === 'boolean' ? `?enable=${enable}` : ''}`, {
+      method: 'PUT'
+    }),
+  deletePatientAdmin: (id: string) =>
+    request<any>(`/admin/patients/${id}`, { method: 'DELETE' }),
 
   // Master Data: Screening Tests Management
   getAllAssessmentsAdmin: () => request<any[]>('/admin/assessments/all'),
@@ -302,10 +485,10 @@ export const api = {
   // Content Management System (CMS)
   getCmsContent: () => request<any>('/cms/content'),
   updateCmsContent: (content: any) =>
-    request<any>('/admin/cms/content', {
+    request<any>('/cms/content', {
       method: 'PUT',
       body: JSON.stringify(content)
     }),
   resetCmsContent: () =>
-    request<any>('/admin/cms/reset', { method: 'POST' })
+    request<any>('/cms/reset', { method: 'POST' })
 };

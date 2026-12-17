@@ -25,6 +25,7 @@ public class Practitioner : BaseEntity
     public User? User { get; set; }
 
     public PractitionerSpecialty Specialty { get; set; } = PractitionerSpecialty.ClinicalPsychologist;
+    public string? CustomSpecialty { get; set; }
     public string LicenseNumber { get; set; } = string.Empty;
     public string LicenseAuthority { get; set; } = string.Empty;
     public DateTime? LicenseExpiry { get; set; }

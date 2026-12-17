@@ -8,6 +8,7 @@ import { FocusTimerModal } from './components/FocusTimerModal';
 import { WebRtcRoomModal } from './components/WebRtcRoomModal';
 import { PaymentGatewayModal } from './components/PaymentGatewayModal';
 import { MedicalInvoiceModal } from './components/MedicalInvoiceModal';
+import { AccountSettingsModal } from './components/AccountSettingsModal';
 
 import { PublicLandingView } from './views/PublicLandingView';
 import { AssessmentEngineView } from './views/AssessmentEngineView';
@@ -42,6 +43,7 @@ export const App: React.FC = () => {
   const [urgeModalOpen, setUrgeModalOpen] = useState<boolean>(false);
   const [focusModalOpen, setFocusModalOpen] = useState<boolean>(false);
   const [webRtcAppt, setWebRtcAppt] = useState<Appointment | null>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
 
   // Payment & Invoice Modals
   const [invoiceModalOpen, setInvoiceModalOpen] = useState<boolean>(false);
@@ -49,6 +51,8 @@ export const App: React.FC = () => {
   const [lastConsultationId, setLastConsultationId] = useState<string | undefined>(undefined);
   const [paymentModalOpen, setPaymentModalOpen] = useState<boolean>(false);
   const [paymentDetails, setPaymentDetails] = useState<{
+    doctorId?: string;
+    doctorUserId?: string;
     doctorName?: string;
     doctorSpecialty?: string;
     doctorLicense?: string;
@@ -57,6 +61,8 @@ export const App: React.FC = () => {
     patientPhone?: string;
     consultationFee?: number;
     selectedSlot?: string;
+    appointmentDate?: string;
+    appointmentSlotLabel?: string;
   }>({});
 
   // Deep-linking / Contextual routing parameters
@@ -166,6 +172,7 @@ export const App: React.FC = () => {
         session={session}
         onLogout={handleLogout}
         onOpenCrisisModal={() => handleOpenCrisisModal()}
+        onOpenAccountSettings={() => setAccountModalOpen(true)}
       />
 
       {/* Main Dynamic Viewport */}
@@ -290,13 +297,17 @@ export const App: React.FC = () => {
             onBookConsultation={(details) => {
               const latestSession = session || getStoredSession();
               setPaymentDetails({
+                doctorId: details.doctorId,
+                doctorUserId: details.doctorUserId,
                 doctorName: details.doctorName,
                 doctorSpecialty: details.doctorSpecialty,
                 doctorLicense: details.doctorLicense,
                 patientName: latestSession?.displayName || 'Registered Patient',
                 patientEmail: latestSession?.email || 'patient@phonedetox.org',
                 consultationFee: details.consultationFee,
-                selectedSlot: details.selectedSlot
+                selectedSlot: details.selectedSlot,
+                appointmentDate: details.appointmentDate,
+                appointmentSlotLabel: details.appointmentSlotLabel
               });
               setPaymentModalOpen(true);
             }}
@@ -477,7 +488,11 @@ export const App: React.FC = () => {
           const createdConsultation = createPaidConsultation({
             session: currentSession,
             invoice,
-            selectedSlot: paymentDetails.selectedSlot
+            doctorId: paymentDetails.doctorId,
+            doctorUserId: paymentDetails.doctorUserId,
+            selectedSlot: paymentDetails.selectedSlot,
+            appointmentDate: paymentDetails.appointmentDate,
+            appointmentSlotLabel: paymentDetails.appointmentSlotLabel
           });
           setLastConsultationId(createdConsultation.consultationId);
           setPaymentModalOpen(false);
@@ -493,6 +508,13 @@ export const App: React.FC = () => {
         invoice={activeInvoice}
         consultationId={lastConsultationId}
         onProceedToScreenings={() => setActiveView('assessments')}
+      />
+
+      <AccountSettingsModal
+        isOpen={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        session={session}
+        onSessionUpdated={(next) => setSession(next)}
       />
 
       {/* Clinical Sandbox Evaluator Dock */}
