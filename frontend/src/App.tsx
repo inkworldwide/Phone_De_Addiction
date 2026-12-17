@@ -24,7 +24,7 @@ import { PaymentAppointmentsDashboardView } from './views/PaymentAppointmentsDas
 import { FindDoctorsView } from './views/FindDoctorsView';
 
 import { UserSession, Appointment, MedicalInvoice } from './types';
-import { getStoredSession, clearSession, saveSession, api } from './api/client';
+import { getStoredSession, clearSession } from './api/client';
 import { createPaidConsultation } from './api/clinicalWorkflowStore';
 
 export const App: React.FC = () => {
@@ -115,44 +115,6 @@ export const App: React.FC = () => {
       setActiveView('admin-portal');
     } else {
       setActiveView('adult-hub');
-    }
-  };
-
-  const handleQuickSwitchRole = async (roleName: string) => {
-    // Map role to seed credentials
-    const credentialsMap: Record<string, string> = {
-      'Adult Patient': 'adult@example.com',
-      'Parent / Guardian': 'parent@example.com',
-      'Parent Guardian': 'parent@example.com',
-      'Child (Aarav, 14)': 'aarav@example.com',
-      'Child / Teen': 'aarav@example.com',
-      'Child': 'aarav@example.com',
-      'Psychologist (Dr. Sharma)': 'dr.sharma@phonedetox.org',
-      'Psychologist': 'dr.sharma@phonedetox.org',
-      'Psychiatrist (Dr. Kapoor)': 'dr.kapoor@phonedetox.org',
-      'Psychiatrist': 'dr.kapoor@phonedetox.org',
-      'Super Administrator': 'admin@phonedetox.org'
-    };
-
-    const email = credentialsMap[roleName] || credentialsMap[roleName.split(' (')[0]] || (roleName.includes('@') ? roleName : undefined);
-    if (email) {
-      try {
-        const newSession = await api.login(email, 'Secret123!');
-        saveSession(newSession);
-        setSession(newSession);
-
-        if (roleName.includes('Psychologist') || roleName.includes('Psychiatrist')) {
-          setActiveView('clinician-portal');
-        } else if (roleName.includes('Parent') || roleName.includes('Child')) {
-          setActiveView('parent-portal');
-        } else if (roleName.includes('Super Administrator')) {
-          setActiveView('admin-portal');
-        } else {
-          setActiveView('adult-hub');
-        }
-      } catch (err) {
-        console.error('Role impersonation failed:', err);
-      }
     }
   };
 
@@ -516,40 +478,6 @@ export const App: React.FC = () => {
         session={session}
         onSessionUpdated={(next) => setSession(next)}
       />
-
-      {/* Clinical Sandbox Evaluator Dock */}
-      <aside aria-label="Clinical Evaluation Sandbox" className="fixed bottom-4 right-4 z-40 hidden md:block">
-        <div className="bg-[#09234B]/95 text-white rounded-full shadow-2xl border border-white/20 backdrop-blur-md px-3.5 py-1.5 flex items-center gap-2.5 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-            Sandbox Role:
-          </span>
-          <select
-            value={
-              session?.email === 'parent@example.com'
-                ? 'Parent / Guardian'
-                : session?.email === 'aarav@example.com'
-                ? 'Child (Aarav, 14)'
-                : session?.email === 'dr.sharma@phonedetox.org'
-                ? 'Psychologist (Dr. Sharma)'
-                : session?.email === 'dr.kapoor@phonedetox.org'
-                ? 'Psychiatrist (Dr. Kapoor)'
-                : session?.email === 'admin@phonedetox.org'
-                ? 'Super Administrator'
-                : 'Adult Patient'
-            }
-            onChange={(e) => handleQuickSwitchRole(e.target.value)}
-            className="bg-transparent text-white font-bold text-xs focus:outline-none cursor-pointer pr-1"
-          >
-            <option value="Adult Patient" className="bg-[#09234B] text-white">Adult Patient (Aditya Verma)</option>
-            <option value="Parent / Guardian" className="bg-[#09234B] text-white">Parent / Guardian (Sunita Mehra)</option>
-            <option value="Child (Aarav, 14)" className="bg-[#09234B] text-white">Child (Aarav, 14)</option>
-            <option value="Psychologist (Dr. Sharma)" className="bg-[#09234B] text-white">Psychologist (Dr. Sharma)</option>
-            <option value="Psychiatrist (Dr. Kapoor)" className="bg-[#09234B] text-white">Psychiatrist (Dr. Kapoor)</option>
-            <option value="Super Administrator" className="bg-[#09234B] text-white">Super Administrator</option>
-          </select>
-        </div>
-      </aside>
     </div>
   );
 };

@@ -384,7 +384,7 @@ export const FindDoctorsView: React.FC<Props> = ({
 
   // Sign In form fields
   const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('Secret123!');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -446,35 +446,6 @@ export const FindDoctorsView: React.FC<Props> = ({
     setAuthModalOpen(true);
   };
 
-  const handleQuickDemoLogin = async (email: string) => {
-    setIsLoggingIn(true);
-    setLoginError(null);
-    try {
-      const newSession = await api.login(email, 'Secret123!');
-      saveSession(newSession);
-      onAuthSuccess(newSession);
-      setAuthModalOpen(false);
-
-      if (pendingDoctor) {
-        onBookConsultation({
-          doctorId: pendingDoctor.id,
-          doctorUserId: pendingDoctor.practitionerUserId,
-          doctorName: pendingDoctor.name,
-          doctorSpecialty: pendingDoctor.specialty,
-          doctorLicense: pendingDoctor.licenseNumber,
-          consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot,
-          appointmentDate: pendingDate,
-          appointmentSlotLabel: pendingSlotLabel
-        });
-      }
-    } catch (err: any) {
-      setLoginError(err.message || 'Quick login failed');
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
   const handleCustomSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loginEmail.trim()) {
@@ -503,7 +474,7 @@ export const FindDoctorsView: React.FC<Props> = ({
         });
       }
     } catch (err: any) {
-      setLoginError(err.message || 'Invalid credentials. You can use the 1-Click Demo buttons below.');
+      setLoginError(err.message || 'Invalid email or password. Please verify your credentials or create an account.');
     } finally {
       setIsLoggingIn(false);
     }
@@ -1060,32 +1031,6 @@ export const FindDoctorsView: React.FC<Props> = ({
                       {isLoggingIn ? 'Signing In...' : 'Sign In & Proceed to Payment Gateway'}
                     </button>
                   </form>
-
-                  {/* 1-Click Demo Evaluation Sign In */}
-                  <div className="pt-3 border-t border-slate-200 space-y-2">
-                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block text-center">
-                      — Or 1-Click Instant Demo Evaluation —
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleQuickDemoLogin('adult@example.com')}
-                        className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition cursor-pointer"
-                      >
-                        <span className="block text-xs font-bold text-slate-800">Adult Patient</span>
-                        <span className="block text-[10px] text-slate-500">Aditya Verma</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleQuickDemoLogin('parent@example.com')}
-                        className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition cursor-pointer"
-                      >
-                        <span className="block text-xs font-bold text-slate-800">Parent / Guardian</span>
-                        <span className="block text-[10px] text-slate-500">Sunita Mehra (Aarav)</span>
-                      </button>
-                    </div>
-                  </div>
                 </div>
               )}
 

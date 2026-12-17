@@ -7,10 +7,8 @@ import {
   Mail, 
   User, 
   UserCheck, 
-  Sparkles, 
   HeartHandshake, 
   AlertCircle, 
-  CheckCircle2, 
   ArrowRight,
   Stethoscope,
   Users
@@ -43,32 +41,6 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   const [gender, setGender] = useState<'Male' | 'Female' | 'NonBinary' | 'Undisclosed'>('Undisclosed');
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [dpdpConsent, setDpdpConsent] = useState(true);
-
-  // Quick Persona Profiles
-  const demoPersonas = [
-    { label: 'Adult Recovery', role: 'Adult Patient', email: 'adult@example.com', cohort: 'Adult', desc: 'Focus timer, CBT, urge surfer' },
-    { label: 'Parent / Guardian', role: 'Parent Guardian', email: 'parent@example.com', cohort: 'Parent', desc: 'Screen pacts, child pairing' },
-    { label: 'Child (Aarav, 14)', role: 'Child / Teen', email: 'aarav@example.com', cohort: 'Child', desc: 'Paired teen with active screen pact' },
-    { label: 'Clinical Psychologist', role: 'Psychologist', email: 'dr.sharma@phonedetox.org', cohort: 'Clinician', desc: 'SOAP notes, intake briefs, e-Rx' },
-    { label: 'Psychiatrist', role: 'Psychiatrist', email: 'dr.kapoor@phonedetox.org', cohort: 'Clinician', desc: 'Clinical consultations & interventions' },
-    { label: 'Super Admin', role: 'Super Administrator', email: 'admin@phonedetox.org', cohort: 'Admin', desc: 'Crisis escalations & audit trail' },
-  ];
-
-  const handleQuickLogin = async (personaEmail: string) => {
-    setEmail(personaEmail);
-    setPassword('Secret123!');
-    setLoading(true);
-    setError(null);
-    try {
-      const session = await api.login(personaEmail, 'Secret123!');
-      saveSession(session);
-      onSuccess(session);
-    } catch (err: any) {
-      setError(err.message || 'Login failed. Please verify credentials or try another persona.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,7 +80,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
     } catch (err: any) {
       const msg = err.message || '';
       if (mode === 'login' && (msg.includes('Invalid email') || msg.includes('not found') || msg.includes('Operation failed'))) {
-        setError('Account not found or password incorrect. If this is your first time, click "Create Account" above or select any demo role on the right.');
+        setError('Invalid email or password. If this is your first time, click "Create Account" above.');
       } else {
         setError(msg || 'Authentication failed. Please verify your details.');
       }
@@ -132,9 +104,9 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Form */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+      <div className="max-w-xl mx-auto space-y-6">
+        {/* Form Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-7">
           {/* Tab Selection */}
           <div className="flex border-b border-slate-200 mb-6">
             <button
@@ -360,56 +332,12 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
           )}
         </div>
 
-        {/* Right Column: Instant Demo Quick Persona Switcher */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-6 shadow-md border border-slate-700">
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider mb-2">
-              <Sparkles className="w-4 h-4" /> Quick Role Impersonation
-            </div>
-            <h3 className="text-lg font-bold text-white">1-Click Demo Evaluation</h3>
-            <p className="text-xs text-white mt-1 mb-4 leading-relaxed">
-              Instantly test each role's dedicated environment without entering passwords or creating temporary mailboxes.
-            </p>
-
-            <div className="space-y-2.5">
-              {demoPersonas.map((p) => (
-                <button
-                  key={p.email}
-                  disabled={loading}
-                  onClick={() => handleQuickLogin(p.email)}
-                  className="w-full text-left p-3 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 transition flex items-center justify-between group cursor-pointer text-white"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                      {p.label}
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-white font-normal border border-white/20">
-                        {p.role}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-white mt-0.5">{p.desc}</div>
-                  </div>
-                  <span className="text-xs font-bold text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                    Enter &rarr;
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-slate-700/80 flex items-center justify-between text-[11px] text-white">
-              <span className="flex items-center gap-1 text-white">
-                <CheckCircle2 className="w-3.5 h-3.5 text-white" /> Seed Data Preloaded
-              </span>
-              <span className="text-white">PW: <code className="text-white bg-slate-700 px-1 rounded">Secret123!</code></span>
-            </div>
+        {/* Privacy & Clinical Notice Pill */}
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+          <div className="font-bold flex items-center gap-1.5 mb-1 text-amber-800">
+            <Stethoscope className="w-4 h-4 text-amber-600" /> Clinical Safety Protocol
           </div>
-
-          {/* Privacy & Clinical Notice Pill */}
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
-            <div className="font-bold flex items-center gap-1.5 mb-1 text-amber-800">
-              <Stethoscope className="w-4 h-4 text-amber-600" /> Clinical Safety Protocol
-            </div>
-            Self-harm flags (e.g. positive PHQ-9 question 9) activate immediate crisis redirection with localized 24/7 helplines (Tele-MANAS, Vandrevala, 988) and clinical supervisor escalation.
-          </div>
+          Self-harm flags (e.g. positive PHQ-9 question 9) activate immediate crisis redirection with localized 24/7 helplines (Tele-MANAS, Vandrevala, 988) and clinical supervisor escalation.
         </div>
       </div>
     </div>
