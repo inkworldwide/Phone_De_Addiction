@@ -4,7 +4,9 @@ import {
   getClinicianConsultations,
   normalizeDoctorName,
   prescribeScreeningsForConsultation,
+  prescribeTherapiesForConsultation,
   removePrescribedScreening,
+  removePrescribedTherapy,
   saveConsultationPrescription,
   subscribeWorkflowStore,
   updateConsultationSoapNote
@@ -14,6 +16,7 @@ import {
   Practitioner,
   Appointment,
   AssessmentMeta,
+  CBTModule,
   ClinicalConsultationRecord,
   PrescribedScreeningItem,
   MedicalPrescription,
@@ -39,13 +42,67 @@ import {
   Plus,
   Zap,
   ClipboardList,
-  CreditCard
+  CreditCard,
+  Brain
 } from 'lucide-react';
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
+
+const FALLBACK_THERAPIES: CBTModule[] = [
+  {
+    id: 'thp-urge-surf',
+    moduleCode: 'URGE_SURF',
+    title: 'Module 1: The Art of Urge Surfing',
+    description: 'Learn how to ride out digital cravings like waves in the ocean without giving in to compulsive phone checking.',
+    contentMarkdown: '### Understanding the Craving Wave\nWhen you feel the sudden urge to unlock your phone, your brain is experiencing a dopamine anticipation spike. Urges typically crest within 90 to 120 seconds. If you observe the physical sensations without reacting, the urge subsides naturally.',
+    exercisesJson: '[{"id":"ex1","title":"Urge Body Scan","prompt":"Notice where in your body you feel the urge: fingertips, chest, or stomach? Describe it:"}]',
+    order: 1,
+    progress: 0
+  },
+  {
+    id: 'thp-trigger-id',
+    moduleCode: 'TRIGGER_ID',
+    title: 'Module 2: Uncovering Your Digital Triggers',
+    description: 'Identify the emotional states (HALT: Hungry, Angry, Lonely, Tired) and environments that drive habitual scrolling.',
+    contentMarkdown: '### The Trigger-Loop Mechanism\nEvery compulsive check is preceded by a cue: boredom while waiting, anxiety before starting a difficult task, or loneliness late at night.',
+    exercisesJson: '[{"id":"ex2","title":"Trigger Journal","prompt":"What was happening right before your last prolonged phone binge?"}]',
+    order: 2,
+    progress: 0
+  },
+  {
+    id: 'thp-cog-reframe',
+    moduleCode: 'COG_REFRAME',
+    title: 'Module 3: Cognitive Reframing of FOMO',
+    description: 'Transform Fear of Missing Out (FOMO) into Joy of Missing Out (JOMO) through structured cognitive restructuring.',
+    contentMarkdown: "### Challenging Automatic Thoughts\n'If I don't reply immediately, people will be angry.' Is this thought 100% true? What is the realistic worst-case scenario?",
+    exercisesJson: '[{"id":"ex3","title":"Thought Dispute","prompt":"Write down one catastrophic thought about being unplugged, and dispute it with evidence:"}]',
+    order: 3,
+    progress: 0
+  },
+  {
+    id: 'thp-habit-redesign',
+    moduleCode: 'HABIT_REDESIGN',
+    title: 'Module 4: Environmental Habit Architecture',
+    description: 'Redesign your physical environment: greyscale display mode, charging outside the bedroom, and friction points.',
+    contentMarkdown: '### Friction is Your Ally\nIncrease the friction required to open addicting apps. Turn your screen to greyscale to eliminate visual dopamine rewards.',
+    exercisesJson: '[{"id":"ex4","title":"Bedroom Screen-Free Audit","prompt":"Did you set your charger outside the bedroom tonight? (Yes/No)"}]',
+    order: 4,
+    progress: 0
+  },
+  {
+    id: 'thp-deep-work',
+    moduleCode: 'DEEP_WORK',
+    title: 'Module 5: Monotropism & Deep Work Conditioning',
+    description: 'Rebuild your cognitive stamina and sustained focus using timed distraction-free Deep Work intervals.',
+    contentMarkdown: '### Rebuilding Continuous Focus\nMultitasking between apps fragments attention. Monotropic attention—focusing on one single task—trains executive function.',
+    exercisesJson: '[{"id":"ex5","title":"25-Minute Focus Sprint","prompt":"Commit to 1 Pomodoro block with zero device checking. Log your accomplishment:"}]',
+    order: 5,
+    progress: 0
+  }
+];
 
 interface Props {
   session?: UserSession | null;
@@ -327,11 +384,15 @@ export const ClinicianPortalView: React.FC<Props> = ({
   const [filterWorkflow, setFilterWorkflow] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Assessments catalog for prescribing screening tests
+  // Assessments & Therapy catalogs
   const [availableAssessments, setAvailableAssessments] =
     useState<AssessmentMeta[]>(FALLBACK_ASSESSMENTS);
   const [selectedScreenerCodes, setSelectedScreenerCodes] = useState<string[]>(['SAS_SV']);
   const [screenerNote, setScreenerNote] = useState('');
+
+  const [availableTherapies, setAvailableTherapies] = useState<CBTModule[]>(FALLBACK_THERAPIES);
+  const [selectedTherapyCodes, setSelectedTherapyCodes] = useState<string[]>(['URGE_SURF']);
+  const [therapyNote, setTherapyNote] = useState('');
 
   useEffect(() => {
     const refreshCases = () => {
@@ -349,6 +410,16 @@ export const ClinicianPortalView: React.FC<Props> = ({
       .then((list) => {
         if (Array.isArray(list) && list.length > 0) {
           setAvailableAssessments(list);
+        }
+      })
+      .catch(() => {
+        // Fallback already populated
+      });
+    api
+      .getCbtModules()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setAvailableTherapies(list);
         }
       })
       .catch(() => {
@@ -471,6 +542,60 @@ export const ClinicianPortalView: React.FC<Props> = ({
     if (!activeCase) return;
     removePrescribedScreening(activeCase.consultationId, screeningId);
     showToast('Removed screening test from consultation.');
+  };
+
+  // Therapy prescribing handlers (post-screening)
+  const toggleTherapySelection = (code: string) => {
+    setSelectedTherapyCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
+  const handlePrescribeTherapies = () => {
+    if (!activeCase) return;
+    if (selectedTherapyCodes.length === 0) {
+      showToast('Select at least one therapy module to prescribe.', 'warning');
+      return;
+    }
+
+    const existing = new Set((activeCase.prescribedTherapies || []).map((t) => t.moduleCode));
+    const therapiesToAdd = selectedTherapyCodes
+      .filter((code) => !existing.has(code))
+      .map((code) => {
+        const meta = availableTherapies.find((t) => t.moduleCode === code);
+        return {
+          id: meta?.id,
+          moduleCode: code,
+          title: meta?.title || code,
+          description: meta?.description,
+          contentMarkdown: meta?.contentMarkdown,
+          exercisesJson: meta?.exercisesJson
+        };
+      });
+
+    if (therapiesToAdd.length === 0) {
+      showToast('All selected therapies are already prescribed for this consultation.', 'info');
+      return;
+    }
+
+    prescribeTherapiesForConsultation({
+      consultationId: activeCase.consultationId,
+      doctorName: session?.displayName || activeCase.doctorName,
+      doctorSpecialty: activeCase.doctorSpecialty,
+      therapies: therapiesToAdd,
+      clinicalNotes: therapyNote
+    });
+
+    setTherapyNote('');
+    showToast(
+      `Prescribed ${therapiesToAdd.length} behavioral therapy module(s) for ${activeCase.patientName}.`
+    );
+  };
+
+  const handleRemovePrescribedTherapy = (therapyItemId: string) => {
+    if (!activeCase) return;
+    removePrescribedTherapy(activeCase.consultationId, therapyItemId);
+    showToast('Removed therapy module from consultation.');
   };
 
   // Medicine handlers
@@ -1315,6 +1440,201 @@ export const ClinicianPortalView: React.FC<Props> = ({
                   <div className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900">
                     <strong>No Screening Tests Prescribed Yet:</strong> Select one or more screening tests above and click{' '}
                     <strong>Prescribe Screening Tests</strong>. Until prescribed, this patient will not see any screening tests in their portal.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* POST-SCREENING THERAPY PRESCRIBER & PATIENT PROGRESS */}
+            <div
+              id="therapy-prescriber"
+              className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold">
+                    <Brain className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 font-['Raleway']">
+                      Post-Screening Therapy Modules &amp; Patient Progress
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Prescribe CBT &amp; digital behavioral therapy modules from Therapy Master after screening evaluation
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 font-bold text-[11px] shrink-0">
+                  {(activeCase.prescribedTherapies || []).filter((t) => t.status === 'Completed').length}/
+                  {(activeCase.prescribedTherapies || []).length} Completed
+                </span>
+              </div>
+
+              <div className="rounded-2xl bg-indigo-50/45 border border-indigo-200 p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Select One or More Therapy Modules to Prescribe:
+                  </span>
+                  <span className="text-[11px] font-semibold text-indigo-700">
+                    {availableTherapies.length} Active Modules
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {availableTherapies.map((thp) => {
+                    const alreadyPrescribed = (activeCase.prescribedTherapies || []).some(
+                      (t) => t.moduleCode === thp.moduleCode
+                    );
+                    const isChecked = selectedTherapyCodes.includes(thp.moduleCode);
+
+                    return (
+                      <label
+                        key={thp.moduleCode}
+                        className={`p-3 rounded-xl border flex items-start gap-2.5 transition text-xs cursor-pointer ${
+                          alreadyPrescribed
+                            ? 'bg-emerald-50/70 border-emerald-200 text-slate-700'
+                            : isChecked
+                            ? 'bg-white border-indigo-600 ring-2 ring-indigo-600/15 shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={alreadyPrescribed}
+                          checked={alreadyPrescribed || isChecked}
+                          onChange={() => toggleTherapySelection(thp.moduleCode)}
+                          className="mt-0.5 rounded text-indigo-600"
+                        />
+                        <div className="flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="font-bold text-slate-900 font-mono text-[11px]">
+                              {thp.moduleCode}
+                            </strong>
+                            {alreadyPrescribed && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded">
+                                Prescribed
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-[11px] text-slate-800 font-bold">
+                            {thp.title}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 line-clamp-2">
+                            {thp.description}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Optional therapist guidance for patient (e.g., Practice urge surfing each evening for 7 days)"
+                    value={therapyNote}
+                    onChange={(e) => setTherapyNote(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-300 p-2.5 text-xs bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePrescribeTherapies}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Prescribe Selected Therapies</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <Brain className="w-4 h-4 text-indigo-600" />
+                  <span>
+                    Prescribed Therapies for {activeCase.consultationId} (
+                    {(activeCase.prescribedTherapies || []).length})
+                  </span>
+                </h4>
+
+                {(activeCase.prescribedTherapies || []).length > 0 ? (
+                  <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">Therapy Module</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3">Patient Reflection &amp; Progress</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(activeCase.prescribedTherapies || []).map((thp) => {
+                          const isDone = thp.status === 'Completed';
+                          return (
+                            <tr key={thp.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-3">
+                                <strong className="text-slate-900 font-bold block">
+                                  {thp.title}
+                                </strong>
+                                <span className="text-[10px] font-mono text-indigo-700">
+                                  {thp.moduleCode}
+                                </span>
+                                {thp.clinicalNotes && (
+                                  <span className="block text-[10px] text-slate-400 italic">
+                                    Note: {thp.clinicalNotes}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3">
+                                {isDone ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                    Completed
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                    Pending Patient
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 max-w-xs">
+                                {isDone ? (
+                                  <div className="space-y-0.5">
+                                    <p className="text-[11px] text-slate-700 line-clamp-2">
+                                      &ldquo;{thp.reflectionText}&rdquo;
+                                    </p>
+                                    {typeof thp.patientMoodBefore === 'number' && typeof thp.patientMoodAfter === 'number' && (
+                                      <span className="text-[10px] font-bold text-indigo-700">
+                                        Urge/Distress: {thp.patientMoodBefore}/10 &rarr; {thp.patientMoodAfter}/10
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 italic">
+                                    Awaiting patient exercise
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-right">
+                                {!isDone && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePrescribedTherapy(thp.id)}
+                                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                                    title="Remove prescribed therapy"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                    <strong>No Therapies Prescribed Yet:</strong> After reviewing the patient&apos;s screening scores above, select one or more therapy modules to assign for their recovery plan.
                   </div>
                 )}
               </div>

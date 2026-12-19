@@ -69,7 +69,7 @@ import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 
 export const AdminPortalView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'audit' | 'visibility'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'therapies' | 'audit' | 'visibility'>('overview');
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -112,6 +112,12 @@ export const AdminPortalView: React.FC = () => {
 
   const [specialtiesList, setSpecialtiesList] = useState<string[]>(() => getStoredClinicalSpecialties());
   const [assessmentsList, setAssessmentsList] = useState<any[]>([]);
+  const [therapiesList, setTherapiesList] = useState<any[]>([]);
+  const [therapiesLoadError, setTherapiesLoadError] = useState<string | null>(null);
+  const [editingTherapy, setEditingTherapy] = useState<any | null>(null);
+  const [isTherapyModalOpen, setIsTherapyModalOpen] = useState(false);
+  const [savingTherapy, setSavingTherapy] = useState(false);
+  const [therapySaveError, setTherapySaveError] = useState<string | null>(null);
   const [specialtyActionMode, setSpecialtyActionMode] = useState<'none' | 'add' | 'edit'>('none');
   const [specialtyDraftInput, setSpecialtyDraftInput] = useState('');
   const [isSpecialtyManagerOpen, setIsSpecialtyManagerOpen] = useState(false);
@@ -199,8 +205,9 @@ export const AdminPortalView: React.FC = () => {
     setLoading(true);
     setPatientsLoadError(null);
     setCliniciansLoadError(null);
+    setTherapiesLoadError(null);
     try {
-      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats] = await Promise.all([
+      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats, thps] = await Promise.all([
         api.getAdminOverview().catch(() => null),
         api.getAdminEscalations().catch(() => []),
         api.getScreeningSubmissions().catch(() => []),
@@ -216,6 +223,10 @@ export const AdminPortalView: React.FC = () => {
         api.getAllPatientsAdmin().catch((err) => {
           setPatientsLoadError(formatAdminApiError(err, '/api/v1/admin/patients'));
           return [];
+        }),
+        api.getAllTherapiesAdmin().catch((err) => {
+          setTherapiesLoadError(formatAdminApiError(err, '/api/v1/admin/therapies/all'));
+          return [];
         })
       ]);
 
@@ -227,6 +238,7 @@ export const AdminPortalView: React.FC = () => {
       if (docs) setCliniciansList(docs);
       if (tests) setAssessmentsList(tests);
       if (pats) setPatientsList(pats);
+      if (thps) setTherapiesList(thps);
 
       const baseSpecs = Array.isArray(specs) && specs.length > 0 ? specs : getStoredClinicalSpecialties();
       const docSpecs = (Array.isArray(docs) ? docs : [])
@@ -738,6 +750,94 @@ export const AdminPortalView: React.FC = () => {
   };
 
   // -------------------------------------------------------------
+  // Therapy / Behavioral Workbooks Master CRUD
+  // -------------------------------------------------------------
+  const parsePrimaryExercise = (exercisesJson?: string): { title: string; prompt: string } => {
+    try {
+      const parsed = JSON.parse(exercisesJson || '[]');
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return {
+          title: parsed[0]?.title || 'Guided Reflection Exercise',
+          prompt: parsed[0]?.prompt || ''
+        };
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+    return { title: 'Guided Reflection Exercise', prompt: '' };
+  };
+
+  const handleSaveTherapy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTherapy || savingTherapy) return;
+    setTherapySaveError(null);
+    setSavingTherapy(true);
+    try {
+      const exercisesPayload = editingTherapy.exercisePrompt?.trim()
+        ? JSON.stringify([
+            {
+              id: `ex-${(editingTherapy.moduleCode || 'CBT').toLowerCase()}`,
+              title: editingTherapy.exerciseTitle?.trim() || 'Guided Reflection Exercise',
+              prompt: editingTherapy.exercisePrompt.trim()
+            }
+          ])
+        : '[]';
+
+      const payload = {
+        moduleCode: (editingTherapy.moduleCode || '').trim().toUpperCase(),
+        title: (editingTherapy.title || '').trim(),
+        description: (editingTherapy.description || '').trim(),
+        contentMarkdown: (editingTherapy.contentMarkdown || '').trim(),
+        exercisesJson: exercisesPayload,
+        order: Number(editingTherapy.order) || 1,
+        isActive: editingTherapy.isActive !== false
+      };
+
+      if (editingTherapy.id) {
+        await api.updateTherapyAdmin(editingTherapy.id, payload);
+        showToast(`✓ Therapy "${payload.title}" updated.`);
+      } else {
+        await api.createTherapyAdmin(payload);
+        showToast(`✓ Therapy "${payload.title}" added to Therapy Master.`);
+      }
+
+      setIsTherapyModalOpen(false);
+      setEditingTherapy(null);
+      setTherapiesLoadError(null);
+      const thps = await api.getAllTherapiesAdmin();
+      setTherapiesList(thps);
+    } catch (err: any) {
+      setTherapySaveError(err?.message || 'Unable to save therapy module');
+    } finally {
+      setSavingTherapy(false);
+    }
+  };
+
+  const handleToggleTherapyStatus = async (therapy: any) => {
+    const nextActive = !therapy.isActive;
+    try {
+      await api.updateTherapyAdmin(therapy.id, { isActive: nextActive });
+      showToast(`✓ Therapy "${therapy.title}" ${nextActive ? 'activated' : 'archived'}.`);
+      const thps = await api.getAllTherapiesAdmin();
+      setTherapiesList(thps);
+    } catch (err: any) {
+      alert(err.message || 'Error updating therapy status');
+    }
+  };
+
+  const handleDeleteTherapy = async (id: string, title: string) => {
+    if (!window.confirm(`Archive and remove therapy module "${title}" from Therapy Master?`)) return;
+    try {
+      await api.deleteTherapyAdmin(id);
+      showToast(`✓ Therapy "${title}" removed.`);
+      const thps = await api.getAllTherapiesAdmin();
+      setTherapiesList(thps);
+    } catch (err: any) {
+      alert(err.message || 'Error deleting therapy module');
+    }
+  };
+
+  // -------------------------------------------------------------
   // Assessment Question Items & Rating Scales Management
   // -------------------------------------------------------------
   const handleOpenQuestionsManager = async (assessment: any) => {
@@ -1004,6 +1104,7 @@ export const AdminPortalView: React.FC = () => {
           { key: 'doctors', label: 'Doctors & Clinicians', icon: Stethoscope, count: cliniciansList.length },
           { key: 'patients', label: 'Patients & Guardians', icon: Users, count: patientsList.length },
           { key: 'screeners', label: 'Screening Tests Engine', icon: Activity, count: assessmentsList.length },
+          { key: 'therapies', label: 'Therapy Master', icon: Brain, count: therapiesList.length },
           { key: 'visibility', label: 'Feature & Payment Visibility Controls', icon: Eye },
           { key: 'audit', label: 'System Audit Logs', icon: FileText }
         ].map(tab => {
@@ -2957,7 +3058,139 @@ export const AdminPortalView: React.FC = () => {
         </div>
       )}
 
-      
+      {/* ============================================================== */}
+      {/* TAB 6B: THERAPY MASTER DATA (GUIDED CBT WORKBOOKS CRUD) */}
+      {/* ============================================================== */}
+      {activeTab === 'therapies' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                Therapy &amp; Behavioral Workbooks Master ({therapiesList.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Manage guided CBT and behavioral de-addiction therapy modules that clinicians prescribe to patients post-screening.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTherapySaveError(null);
+                setEditingTherapy({
+                  moduleCode: 'THERAPY_' + Math.floor(100 + Math.random() * 900),
+                  title: 'New Behavioral Therapy Module',
+                  description: 'Structured evidence-based digital addiction intervention.',
+                  contentMarkdown: '### Clinical Exercise Overview\nDescribe key psychoeducation insights and daily practice steps for the patient.',
+                  exerciseTitle: 'Daily Practice & Reflection',
+                  exercisePrompt: 'What trigger or thought pattern did you apply this technique to today?',
+                  order: therapiesList.length + 1,
+                  isActive: true
+                });
+                setIsTherapyModalOpen(true);
+              }}
+              className="flex items-center gap-2 bg-[#186AAB] text-white px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:bg-[#155b93] transition shadow-xs cursor-pointer"
+            >
+              <Plus className="h-4 w-4" /> Add Therapy Module
+            </button>
+          </div>
+
+          {therapiesLoadError && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-5 py-3.5 text-xs text-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 font-semibold">
+                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{therapiesLoadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={loadAllAdminData}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Retry Load
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {therapiesList.map((therapy: any) => {
+              const exInfo = parsePrimaryExercise(therapy.exercisesJson);
+              return (
+                <div key={therapy.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-[#186AAB] border border-blue-200">
+                        {therapy.moduleCode}
+                      </span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                        therapy.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        {therapy.isActive ? 'Active' : 'Archived'}
+                      </span>
+                    </div>
+
+                    <h4 className="font-extrabold text-slate-900 text-base leading-tight font-['Raleway',sans-serif]">
+                      {therapy.title}
+                    </h4>
+
+                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                      {therapy.description}
+                    </p>
+
+                    <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-500">
+                      <div><strong className="text-slate-700">Module Sequence:</strong> #{therapy.order || 1}</div>
+                      {exInfo.prompt && (
+                        <div className="line-clamp-2">
+                          <strong className="text-slate-700">Reflection Prompt:</strong> {exInfo.prompt}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTherapyStatus(therapy)}
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border cursor-pointer transition ${
+                        therapy.isActive
+                          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {therapy.isActive ? 'Disable' : 'Activate'}
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = parsePrimaryExercise(therapy.exercisesJson);
+                          setTherapySaveError(null);
+                          setEditingTherapy({
+                            ...therapy,
+                            exerciseTitle: parsed.title,
+                            exercisePrompt: parsed.prompt
+                          });
+                          setIsTherapyModalOpen(true);
+                        }}
+                        className="p-1.5 text-slate-500 hover:text-[#186AAB] rounded-lg hover:bg-slate-100 cursor-pointer"
+                        title="Edit Therapy Module"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTherapy(therapy.id, therapy.title)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                        title="Remove Therapy Module"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* TAB 7: AUDIT LOGS */}
@@ -4230,7 +4463,142 @@ export const AdminPortalView: React.FC = () => {
         </div>
       )}
 
-      
+      {/* ============================================================== */}
+      {/* MODAL: THERAPY MODULE ADD / EDIT */}
+      {/* ============================================================== */}
+      {isTherapyModalOpen && editingTherapy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                {editingTherapy.id ? `Edit Therapy: ${editingTherapy.moduleCode}` : 'Register New Therapy Module'}
+              </h3>
+              <button type="button" onClick={() => setIsTherapyModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
+            </div>
+
+            <form onSubmit={handleSaveTherapy} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Therapy Module Code</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!!editingTherapy.id}
+                    value={editingTherapy.moduleCode || ''}
+                    onChange={e => setEditingTherapy({ ...editingTherapy, moduleCode: e.target.value.toUpperCase() })}
+                    placeholder="e.g. URGE_SURF, MINDFUL_RESET"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold uppercase disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Display Sequence Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    required
+                    value={editingTherapy.order ?? 1}
+                    onChange={e => setEditingTherapy({ ...editingTherapy, order: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Therapy Title</label>
+                <input
+                  type="text"
+                  required
+                  value={editingTherapy.title || ''}
+                  onChange={e => setEditingTherapy({ ...editingTherapy, title: e.target.value })}
+                  placeholder="e.g. Module 1: The Art of Urge Surfing"
+                  className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Short Clinical Description</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={editingTherapy.description || ''}
+                  onChange={e => setEditingTherapy({ ...editingTherapy, description: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Guided Workbook Content &amp; Exercise Instructions</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={editingTherapy.contentMarkdown || ''}
+                  onChange={e => setEditingTherapy({ ...editingTherapy, contentMarkdown: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-slate-300 font-mono text-[11px]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Exercise Heading</label>
+                  <input
+                    type="text"
+                    value={editingTherapy.exerciseTitle || ''}
+                    onChange={e => setEditingTherapy({ ...editingTherapy, exerciseTitle: e.target.value })}
+                    placeholder="e.g. Urge Body Scan"
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Patient Reflection Prompt</label>
+                  <input
+                    type="text"
+                    value={editingTherapy.exercisePrompt || ''}
+                    onChange={e => setEditingTherapy({ ...editingTherapy, exercisePrompt: e.target.value })}
+                    placeholder="Question patient must reflect on to complete"
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              {therapySaveError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700 font-semibold">
+                  {therapySaveError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-3 border-t">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingTherapy.isActive !== false}
+                    onChange={e => setEditingTherapy({ ...editingTherapy, isActive: e.target.checked })}
+                    className="rounded text-[#186AAB] h-4 w-4"
+                  />
+                  <span className="font-semibold text-slate-700">Active for Doctor Prescribing</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsTherapyModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingTherapy}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60"
+                  >
+                    {savingTherapy ? 'Saving...' : 'Save Therapy Module'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* MODAL: ASSESSMENT QUESTIONS & RATING SCALES MANAGER */}

@@ -482,6 +482,21 @@ export const api = {
       method: 'DELETE'
     }),
 
+  // Master Data: Therapy / CBT Workbooks Management
+  getAllTherapiesAdmin: () => request<any[]>('/admin/therapies/all'),
+  createTherapyAdmin: (data: any) =>
+    request<any>('/admin/therapies', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateTherapyAdmin: (id: string, data: any) =>
+    request<any>(`/admin/therapies/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteTherapyAdmin: (id: string) =>
+    request<any>(`/admin/therapies/${id}`, { method: 'DELETE' }),
+
   // Content Management System (CMS)
   getCmsContent: () => request<any>('/cms/content'),
   updateCmsContent: (content: any) =>

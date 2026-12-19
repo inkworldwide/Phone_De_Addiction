@@ -26,8 +26,9 @@ public class RecoveryController : ControllerBase
     {
         var userId = GetUserId();
         var modules = await _db.CBTModules
-            .Where(m => m.IsActive)
+            .Where(m => m.IsActive && !m.IsDeleted)
             .OrderBy(m => m.Order)
+            .ThenBy(m => m.Title)
             .ToListAsync();
 
         var progresses = await _db.CBTProgresses

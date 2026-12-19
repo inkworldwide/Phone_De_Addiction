@@ -11,6 +11,7 @@ import {
   AssessmentResult,
   ClinicalConsultationRecord,
   PrescribedScreeningItem,
+  PrescribedTherapyItem,
   UserSession
 } from '../types';
 import {
@@ -28,7 +29,8 @@ import {
   Eye,
   Pill,
   ClipboardList,
-  Download
+  Download,
+  Brain
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -36,6 +38,7 @@ import {
   ScreeningReportData
 } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
+import { TherapySessionModal } from '../components/TherapySessionModal';
 import {
   downloadPrescriptionPdf,
   downloadScreeningReportPdf,
@@ -89,6 +92,7 @@ export const AssessmentEngineView: React.FC<Props> = ({
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [rxToView, setRxToView] = useState<ClinicalConsultationRecord['prescription'] | null>(null);
   const [isRxModalOpen, setIsRxModalOpen] = useState(false);
+  const [activeTherapy, setActiveTherapy] = useState<PrescribedTherapyItem | null>(null);
 
   const isClinicianOrAdmin =
     session?.roles?.some(
@@ -931,6 +935,42 @@ export const AssessmentEngineView: React.FC<Props> = ({
                     )}
 
                     {/* Doctor's Prescribed Treatment & Medicine Plan */}
+                    {cons.prescribedTherapies && cons.prescribedTherapies.length > 0 && (
+                      <div className="mt-5 rounded-2xl bg-indigo-50/55 border border-indigo-200 p-5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-900">
+                            <Brain className="w-4 h-4 text-indigo-700" />
+                            <span>Prescribed Behavioral Therapies ({cons.prescribedTherapies.filter(t => t.status === 'Completed').length}/{cons.prescribedTherapies.length} Completed)</span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {cons.prescribedTherapies.map((thp) => {
+                            const done = thp.status === 'Completed';
+                            return (
+                              <div key={thp.id} className="rounded-xl bg-white border border-indigo-200 p-3.5 flex items-center justify-between gap-3">
+                                <div className="space-y-0.5 min-w-0">
+                                  <span className="text-[10px] font-mono font-bold text-indigo-700">{thp.moduleCode}</span>
+                                  <strong className="block text-xs text-slate-900 truncate">{thp.title}</strong>
+                                  <span className="block text-[10px] text-slate-500">Prescribed by {thp.prescribedByDoctorName}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTherapy(thp)}
+                                  className={`px-3 py-1.5 rounded-lg font-bold text-[11px] shrink-0 cursor-pointer transition ${
+                                    done
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                                      : 'bg-indigo-700 text-white hover:bg-indigo-800'
+                                  }`}
+                                >
+                                  {done ? 'Completed (View)' : 'Start Therapy →'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {cons.prescription ? (
                       <div className="mt-6 rounded-2xl bg-[#EAF3FC]/60 border border-[#1672B9]/30 p-5 space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1039,6 +1079,12 @@ export const AssessmentEngineView: React.FC<Props> = ({
           onClose={() => setIsRxModalOpen(false)}
           prescription={rxToView || null}
           canEdit={false}
+        />
+
+        <TherapySessionModal
+          isOpen={!!activeTherapy}
+          onClose={() => setActiveTherapy(null)}
+          therapy={activeTherapy}
         />
       </div>
     );

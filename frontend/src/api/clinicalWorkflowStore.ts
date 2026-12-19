@@ -6,6 +6,7 @@ import {
   MedicalPrescription,
   PrescribedScreeningItem,
   PrescribedScreeningRating,
+  PrescribedTherapyItem,
   UserSession
 } from '../types';
 
@@ -805,4 +806,115 @@ export function updateConsultationsPatientInfo(params: {
     };
   });
   if (changed) saveAllConsultations(updated);
+}
+
+export function prescribeTherapiesForConsultation(params: {
+  consultationId: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  therapies: Array<{
+    id?: string;
+    moduleCode: string;
+    title: string;
+    description?: string;
+    contentMarkdown?: string;
+    exercisesJson?: string;
+  }>;
+  clinicalNotes?: string;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+
+    const existing = rec.prescribedTherapies || [];
+    const existingCodes = new Set(existing.map((t) => t.moduleCode));
+    const newlyAdded: PrescribedTherapyItem[] = params.therapies
+      .filter((t) => !existingCodes.has(t.moduleCode))
+      .map((t, idx) => ({
+        id: `thp-${rec.consultationId}-${t.moduleCode}-${Date.now()}-${idx}`,
+        consultationId: rec.consultationId,
+        therapyId: t.id,
+        moduleCode: t.moduleCode,
+        title: t.title,
+        description: t.description,
+        contentMarkdown: t.contentMarkdown,
+        exercisesJson: t.exercisesJson,
+        prescribedByDoctorName: params.doctorName || rec.doctorName,
+        prescribedByDoctorSpecialty: params.doctorSpecialty || rec.doctorSpecialty,
+        prescribedAt: new Date().toISOString(),
+        clinicalNotes: params.clinicalNotes?.trim() || undefined,
+        status: 'Pending'
+      }));
+
+    if (newlyAdded.length === 0) {
+      updatedRecord = rec;
+      return rec;
+    }
+
+    updatedRecord = {
+      ...rec,
+      prescribedTherapies: [...existing, ...newlyAdded]
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function removePrescribedTherapy(
+  consultationId: string,
+  therapyItemId: string
+): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== consultationId && rec.consultationId !== consultationId) return rec;
+    const filtered = (rec.prescribedTherapies || []).filter((t) => t.id !== therapyItemId);
+    updatedRecord = {
+      ...rec,
+      prescribedTherapies: filtered
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function recordPrescribedTherapyCompletion(params: {
+  consultationId: string;
+  therapyItemId: string;
+  reflectionText: string;
+  patientMoodBefore?: number;
+  patientMoodAfter?: number;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+    const updatedTherapies = (rec.prescribedTherapies || []).map((t) => {
+      if (t.id !== params.therapyItemId) return t;
+      return {
+        ...t,
+        status: 'Completed' as const,
+        completedAt: new Date().toISOString(),
+        reflectionText: params.reflectionText.trim(),
+        patientMoodBefore: params.patientMoodBefore,
+        patientMoodAfter: params.patientMoodAfter
+      };
+    });
+    updatedRecord = {
+      ...rec,
+      prescribedTherapies: updatedTherapies
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
 }

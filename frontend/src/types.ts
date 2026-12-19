@@ -61,6 +61,28 @@ export interface CBTModule {
   exercisesJson: string;
   order: number;
   progress: number;
+  isActive?: boolean;
+  createdAtUtc?: string;
+}
+
+export interface PrescribedTherapyItem {
+  id: string;
+  consultationId: string;
+  therapyId?: string;
+  moduleCode: string;
+  title: string;
+  description?: string;
+  contentMarkdown?: string;
+  exercisesJson?: string;
+  prescribedByDoctorName: string;
+  prescribedByDoctorSpecialty: string;
+  prescribedAt: string;
+  clinicalNotes?: string;
+  status: 'Pending' | 'Completed';
+  completedAt?: string;
+  reflectionText?: string;
+  patientMoodBefore?: number;
+  patientMoodAfter?: number;
 }
 
 export interface Practitioner {
@@ -299,6 +321,7 @@ export interface PaymentDashboardRecord {
   dischargeSummary?: ClinicalDischargeSummary;
   workflowStatus?: ConsultationWorkflowStatus;
   prescribedScreenings?: PrescribedScreeningItem[];
+  prescribedTherapies?: PrescribedTherapyItem[];
   isLiveWorkflow?: boolean;
   appointmentDate?: string;
   appointmentSlotLabel?: string;
@@ -375,6 +398,7 @@ export interface ClinicalConsultationRecord {
   workflowStatus: ConsultationWorkflowStatus;
   triageStatus: 'Severe Clinical Risk' | 'Moderate Impairment' | 'Mild / Maintenance' | 'Discharged' | 'Awaiting Screener';
   prescribedScreenings: PrescribedScreeningItem[];
+  prescribedTherapies?: PrescribedTherapyItem[];
   soapNote: {
     subjective: string;
     objective: string;

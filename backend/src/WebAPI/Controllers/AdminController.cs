@@ -1180,6 +1180,110 @@ public class AdminController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { QuestionId = questionId }, "Question removed from assessment battery."));
     }
 
+    // --- THERAPY / CBT WORKBOOKS MASTER CRUD FOR ADMIN ---
+
+    [HttpGet("therapies/all")]
+    public async Task<ActionResult<ApiResponse<List<object>>>> GetAllTherapiesAdmin()
+    {
+        var therapies = await _db.CBTModules
+            .Where(m => !m.IsDeleted)
+            .OrderBy(m => m.Order)
+            .ThenBy(m => m.Title)
+            .Select(m => new
+            {
+                m.Id,
+                m.ModuleCode,
+                m.Title,
+                m.Description,
+                m.ContentMarkdown,
+                m.ExercisesJson,
+                m.Order,
+                m.IsActive,
+                m.CreatedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(ApiResponse<List<object>>.Ok(therapies.Cast<object>().ToList()));
+    }
+
+    [HttpPost("therapies")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateTherapyAdmin([FromBody] CreateTherapyAdminRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.ModuleCode) || string.IsNullOrWhiteSpace(req.Title))
+            return BadRequest(ApiResponse<object>.Fail("Module code and therapy title are required."));
+
+        var codeNorm = req.ModuleCode.Trim().ToUpperInvariant().Replace(" ", "_");
+        if (await _db.CBTModules.AnyAsync(m => !m.IsDeleted && m.ModuleCode.ToUpper() == codeNorm))
+            return BadRequest(ApiResponse<object>.Fail($"A therapy module with code '{codeNorm}' already exists."));
+
+        var module = new CBTModule
+        {
+            ModuleCode = codeNorm,
+            Title = req.Title.Trim(),
+            Description = req.Description?.Trim() ?? string.Empty,
+            ContentMarkdown = req.ContentMarkdown?.Trim() ?? string.Empty,
+            ExercisesJson = string.IsNullOrWhiteSpace(req.ExercisesJson) ? "[]" : req.ExercisesJson.Trim(),
+            Order = req.Order > 0 ? req.Order : 1,
+            IsActive = req.IsActive ?? true
+        };
+
+        await _db.CBTModules.AddAsync(module);
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            module.Id,
+            module.ModuleCode,
+            module.Title,
+            module.Description,
+            module.ContentMarkdown,
+            module.ExercisesJson,
+            module.Order,
+            module.IsActive
+        }, "Therapy module created successfully."));
+    }
+
+    [HttpPut("therapies/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateTherapyAdmin(Guid id, [FromBody] UpdateTherapyAdminRequest req)
+    {
+        var module = await _db.CBTModules.FirstOrDefaultAsync(m => m.Id == id && !m.IsDeleted);
+        if (module == null)
+            return NotFound(ApiResponse<object>.Fail("Therapy module not found."));
+
+        if (!string.IsNullOrWhiteSpace(req.Title)) module.Title = req.Title.Trim();
+        if (req.Description != null) module.Description = req.Description.Trim();
+        if (req.ContentMarkdown != null) module.ContentMarkdown = req.ContentMarkdown.Trim();
+        if (req.ExercisesJson != null) module.ExercisesJson = string.IsNullOrWhiteSpace(req.ExercisesJson) ? "[]" : req.ExercisesJson.Trim();
+        if (req.Order.HasValue && req.Order.Value > 0) module.Order = req.Order.Value;
+        if (req.IsActive.HasValue) module.IsActive = req.IsActive.Value;
+        module.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            module.Id,
+            module.ModuleCode,
+            module.Title,
+            module.IsActive
+        }, "Therapy module updated successfully."));
+    }
+
+    [HttpDelete("therapies/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteTherapyAdmin(Guid id)
+    {
+        var module = await _db.CBTModules.FirstOrDefaultAsync(m => m.Id == id && !m.IsDeleted);
+        if (module == null)
+            return NotFound(ApiResponse<object>.Fail("Therapy module not found."));
+
+        module.IsActive = false;
+        module.IsDeleted = true;
+        module.UpdatedAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { Id = id }, "Therapy module archived and deactivated."));
+    }
+
     private Guid GetUserId()
     {
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -1282,4 +1386,23 @@ public record UpdatePatientAdminRequest(
     string? Status,
     string? Email = null,
     string? NewPassword = null
+);
+
+public record CreateTherapyAdminRequest(
+    string ModuleCode,
+    string Title,
+    string? Description,
+    string? ContentMarkdown,
+    string? ExercisesJson,
+    int Order = 1,
+    bool? IsActive = true
+);
+
+public record UpdateTherapyAdminRequest(
+    string? Title,
+    string? Description,
+    string? ContentMarkdown,
+    string? ExercisesJson,
+    int? Order,
+    bool? IsActive
 );

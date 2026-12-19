@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { getPatientConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
-import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription } from '../types';
-import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download } from 'lucide-react';
+import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription, PrescribedTherapyItem } from '../types';
+import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download, Brain, Stethoscope } from 'lucide-react';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
+import { TherapySessionModal } from '../components/TherapySessionModal';
 import { downloadPrescriptionPdf } from '../utils/printDocument';
 
 interface Props {
@@ -26,8 +27,8 @@ export const AdultDashboardView: React.FC<Props> = ({
 }) => {
   const [profile, setProfile] = useState<any | null>(null);
   const [cbtModules, setCbtModules] = useState<CBTModule[]>([]);
-  const [selectedCbt, setSelectedCbt] = useState<CBTModule | null>(null);
-  const [cbtReflection, setCbtReflection] = useState('');
+  const [activeTherapy, setActiveTherapy] = useState<PrescribedTherapyItem | null>(null);
+  const [therapyBannerToast, setTherapyBannerToast] = useState<string | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [assessmentsHistory, setAssessmentsHistory] = useState<any[]>([]);
   const [consultations, setConsultations] = useState<ClinicalConsultationRecord[]>(() =>
@@ -92,18 +93,9 @@ export const AdultDashboardView: React.FC<Props> = ({
     }
   };
 
-  const handleCompleteCbt = async () => {
-    if (!selectedCbt) return;
-    try {
-      await api.submitCbtProgress(selectedCbt.id, { reflection: cbtReflection });
-      alert('CBT activity completed! +15 Detox Coins credited to your wallet.');
-      setSelectedCbt(null);
-      setCbtReflection('');
-      loadDashboardData();
-    } catch (err: any) {
-      alert(err.message || 'Error saving CBT reflection');
-    }
-  };
+  const prescribedTherapies: PrescribedTherapyItem[] = consultations.flatMap(
+    (c) => c.prescribedTherapies || []
+  );
 
   const quota = profile?.dailyQuota || 120;
   const streakDays = profile?.streakDays || 0;
@@ -289,7 +281,7 @@ export const AdultDashboardView: React.FC<Props> = ({
                             <span>Reschedule</span>
                           </button>
                         )}
-                        {cons.prescription && (
+                    {cons.prescription && (
                           <>
                             <button
                               onClick={() => {
@@ -344,6 +336,43 @@ export const AdultDashboardView: React.FC<Props> = ({
                       </div>
                     )}
 
+                    {cons.prescribedTherapies && cons.prescribedTherapies.length > 0 && (
+                      <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-3 space-y-2">
+                        <strong className="text-indigo-950 text-[11px] block">
+                          Prescribed Therapies (Post-Screening Behavioral Plan)
+                        </strong>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {cons.prescribedTherapies.map((thp) => (
+                            <div key={thp.id} className="rounded-lg bg-white border border-indigo-100 p-2.5 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <strong className="text-slate-900 block truncate">{thp.title}</strong>
+                                <span className="text-[10px] text-slate-500">
+                                  {thp.moduleCode} &bull; Prescribed by {thp.prescribedByDoctorName}
+                                </span>
+                              </div>
+                              {thp.status === 'Completed' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTherapy(thp)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px] cursor-pointer shrink-0"
+                                >
+                                  Completed ✓
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTherapy(thp)}
+                                  className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                                >
+                                  Start Therapy &rarr;
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {cons.prescription && (
                       <div className="rounded-xl bg-[#EAF3FC]/70 border border-[#1672B9]/25 p-3 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -371,78 +400,105 @@ export const AdultDashboardView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Guided CBT Workbooks */}
+          {/* Doctor-Prescribed Guided CBT Workbooks */}
           <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-lg font-bold text-[#202A30] uppercase tracking-wide">Guided Cognitive Behavioral Therapy (CBT) Workbooks</h3>
-                <p className="text-xs text-slate-500">Evidence-based exercises designed for compulsive smartphone dependency</p>
+                <h3 className="text-lg font-bold text-[#202A30] uppercase tracking-wide flex items-center gap-2">
+                  <Brain className="w-5 h-5 text-[#186AAB]" />
+                  <span>Guided Cognitive Behavioral Therapy (CBT) Workbooks</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Doctor-prescribed post-screening therapy exercises designed for digital recovery
+                </p>
               </div>
               <span className="rounded-full bg-[#EBF3F9] px-3 py-1 text-xs font-bold text-[#186AAB] font-['Raleway']">
-                5 Modules
+                {prescribedTherapies.length} Prescribed Module{prescribedTherapies.length === 1 ? '' : 's'}
               </span>
             </div>
 
-            <div className="space-y-3">
-              {cbtModules.map(mod => (
-                <div
-                  key={mod.id}
-                  onClick={() => {
-                    setSelectedCbt(mod);
-                    setCbtReflection('');
-                  }}
-                  className={`rounded-2xl p-4 border transition cursor-pointer flex items-center justify-between ${
-                    selectedCbt?.id === mod.id
-                      ? 'border-[#186AAB] bg-[#EBF3F9]'
-                      : 'border-slate-200 hover:border-[#186AAB]/40 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#186AAB] font-['Raleway']">
-                      {mod.moduleCode}
-                    </span>
-                    <h4 className="text-sm font-bold text-[#202A30]">{mod.title}</h4>
-                    <p className="text-xs text-slate-500">{mod.description}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                      mod.progress === 100 ? 'bg-[#EAF3FC] text-[#1672B9]' : 'bg-slate-100 text-slate-600'
-                    }`}>
-                      {mod.progress === 100 ? 'Completed' : 'Start'}
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            {therapyBannerToast && (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{therapyBannerToast}</span>
+              </div>
+            )}
 
-            {/* Selected CBT Active Form */}
-            {selectedCbt && (
-              <div className="mt-4 rounded-2xl bg-[#EBF3F9] p-5 border border-[#186AAB]/30 space-y-4 animate-in fade-in">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#186AAB] uppercase tracking-wide">Active Exercise: {selectedCbt.title}</h4>
-                  <button onClick={() => setSelectedCbt(null)} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">Close</button>
+            {prescribedTherapies.length === 0 ? (
+              <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-6 sm:p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center mx-auto">
+                  <Stethoscope className="w-6 h-6" />
                 </div>
-                <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-line bg-white p-4 rounded-xl border border-slate-200">
-                  {selectedCbt.contentMarkdown}
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-800">Your Reflection & Action Plan:</label>
-                  <textarea
-                    rows={3}
-                    value={cbtReflection}
-                    onChange={e => setCbtReflection(e.target.value)}
-                    placeholder="Describe how you will apply this technique when craving hits today..."
-                    className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 focus:outline-[#186AAB]"
-                  />
-                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  No Therapies Prescribed Yet
+                </h4>
+                <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  Your consultant doctor will prescribe tailored CBT &amp; behavioral therapy modules for you here after reviewing your completed screening results.
+                </p>
                 <button
-                  onClick={handleCompleteCbt}
-                  disabled={!cbtReflection.trim()}
-                  className="medi-btn medi-btn-primary cursor-pointer disabled:opacity-40"
+                  type="button"
+                  onClick={() => onStartAssessment()}
+                  className="px-4 py-2 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1.5"
                 >
-                  Submit Reflection & Claim +15 Detox Coins
+                  <span>Check My Screenings &amp; Consultations</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {prescribedTherapies.map(thp => {
+                  const catalogMatch = cbtModules.find(m => m.moduleCode === thp.moduleCode);
+                  const isDone = thp.status === 'Completed';
+                  return (
+                    <div
+                      key={thp.id}
+                      onClick={() => setActiveTherapy(thp)}
+                      className={`rounded-2xl p-4 border transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isDone
+                          ? 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-300'
+                          : 'border-slate-200 hover:border-[#186AAB] hover:bg-[#EBF3F9]/40'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#186AAB] font-mono">
+                            {thp.moduleCode}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                            {thp.consultationId}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            Prescribed by <strong>{thp.prescribedByDoctorName}</strong>
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#202A30]">{thp.title}</h4>
+                        <p className="text-xs text-slate-500">
+                          {thp.description || catalogMatch?.description || 'Guided behavioral therapy module prescribed by your clinician.'}
+                        </p>
+                        {thp.clinicalNotes && (
+                          <p className="text-[11px] text-indigo-700 italic">
+                            Doctor note: &ldquo;{thp.clinicalNotes}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveTherapy(thp);
+                        }}
+                        className={`rounded-full px-4 py-1.5 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                          isDone
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                            : 'bg-[#1672B9] text-white hover:bg-[#125ea0] shadow-xs'
+                        }`}
+                      >
+                        <span>{isDone ? 'Completed (View)' : 'Start Therapy'}</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -617,6 +673,18 @@ export const AdultDashboardView: React.FC<Props> = ({
         onClose={() => setRescheduleTarget(null)}
         appointment={rescheduleTarget}
         rescheduledByLabel="Patient"
+      />
+
+      <TherapySessionModal
+        isOpen={!!activeTherapy}
+        onClose={() => setActiveTherapy(null)}
+        therapy={activeTherapy}
+        fallbackContent={cbtModules.find(m => m.moduleCode === activeTherapy?.moduleCode)}
+        onCompleted={() => {
+          setTherapyBannerToast('Therapy exercise completed and synced to your consultant doctor! +15 Detox Coins earned.');
+          setTimeout(() => setTherapyBannerToast(null), 5000);
+          loadDashboardData();
+        }}
       />
     </div>
   );
