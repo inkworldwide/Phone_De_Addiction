@@ -214,6 +214,11 @@ export const App: React.FC = () => {
         {activeView === 'landing' && (
           <PublicLandingView
             onStartAssessment={(code) => {
+              if (!session) {
+                setAuthCohort('Adult');
+                setActiveView('auth');
+                return;
+              }
               setAssessmentCode(code);
               setActiveView('assessments');
             }}

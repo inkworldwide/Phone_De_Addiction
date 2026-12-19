@@ -22,7 +22,7 @@ export const defaultVisibilitySettings: PlatformVisibilitySettings = {
   showFamilyPacts: true,
   showOfflineForest: true,
   showCareFund: true,
-  showFreeSasPill: true,
+  showFreeSasPill: false,
 };
 
 export function getStoredPlatformVisibility(): PlatformVisibilitySettings {

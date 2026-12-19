@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import {
   ShieldAlert,
+  AlertTriangle,
   Users,
   Award,
   CheckCircle2,
@@ -97,6 +98,8 @@ export const AdminPortalView: React.FC = () => {
   const [viewingDoctor, setViewingDoctor] = useState<any | null>(null);
 
   const [patientsList, setPatientsList] = useState<any[]>([]);
+  const [patientsLoadError, setPatientsLoadError] = useState<string | null>(null);
+  const [cliniciansLoadError, setCliniciansLoadError] = useState<string | null>(null);
   const [patientSearch, setPatientSearch] = useState('');
   const [patientCohortFilter, setPatientCohortFilter] = useState<string>('All');
   const [patientStatusFilter, setPatientStatusFilter] = useState<'All' | 'Active' | 'Disabled'>('All');
@@ -174,8 +177,28 @@ export const AdminPortalView: React.FC = () => {
     );
   };
 
+  const normalizeGenderOption = (raw?: string): 'Male' | 'Female' | "Other's" => {
+    const val = (raw || '').trim().toLowerCase();
+    if (val === 'male') return 'Male';
+    if (val === 'female') return 'Female';
+    return "Other's";
+  };
+
+  const formatAdminApiError = (err: any, endpoint: string) => {
+    const msg = err?.message || 'Unknown error';
+    if (msg.includes('404')) {
+      return `Unable to reach ${endpoint} (HTTP 404). Make sure the updated WebAPI backend is published and running on the server.`;
+    }
+    if (msg.includes('401') || msg.includes('403')) {
+      return `Authorization required to access ${endpoint}. Please sign in with Super Admin credentials.`;
+    }
+    return `Unable to load ${endpoint}: ${msg}`;
+  };
+
   const loadAllAdminData = async () => {
     setLoading(true);
+    setPatientsLoadError(null);
+    setCliniciansLoadError(null);
     try {
       const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats] = await Promise.all([
         api.getAdminOverview().catch(() => null),
@@ -184,10 +207,16 @@ export const AdminPortalView: React.FC = () => {
         api.getPendingClinicians().catch(() => []),
         api.getAuditLogs().catch(() => []),
         api.getCmsContent().catch(() => null),
-        api.getAllCliniciansAdmin().catch(() => []),
+        api.getAllCliniciansAdmin().catch((err) => {
+          setCliniciansLoadError(formatAdminApiError(err, '/api/v1/admin/clinicians/all'));
+          return [];
+        }),
         api.getAllAssessmentsAdmin().catch(() => []),
         api.getSpecialties().catch(() => null),
-        api.getAllPatientsAdmin().catch(() => [])
+        api.getAllPatientsAdmin().catch((err) => {
+          setPatientsLoadError(formatAdminApiError(err, '/api/v1/admin/patients'));
+          return [];
+        })
       ]);
 
       if (ov) setOverview(ov);
@@ -600,7 +629,7 @@ export const AdminPortalView: React.FC = () => {
           displayName: fullDisplay,
           phoneNumber: (editingPatient.phoneNumber || '').trim(),
           cohort: editingPatient.cohort || 'Adult',
-          genderIdentity: editingPatient.genderIdentity || 'Other',
+          genderIdentity: normalizeGenderOption(editingPatient.genderIdentity),
           dailyScreenQuotaMinutes: Number(editingPatient.dailyScreenQuotaMinutes) || 120,
           isAnonymous: Boolean(editingPatient.isAnonymous),
           status: editingPatient.isEnabled !== false ? 'Active' : 'Suspended'
@@ -625,7 +654,7 @@ export const AdminPortalView: React.FC = () => {
           password: editingPatient.password || 'Secret123!',
           phoneNumber: (editingPatient.phoneNumber || '').trim(),
           cohort: editingPatient.cohort || 'Adult',
-          genderIdentity: editingPatient.genderIdentity || 'Other',
+          genderIdentity: normalizeGenderOption(editingPatient.genderIdentity),
           dailyScreenQuotaMinutes: Number(editingPatient.dailyScreenQuotaMinutes) || 120,
           isAnonymous: Boolean(editingPatient.isAnonymous)
         });
@@ -634,14 +663,23 @@ export const AdminPortalView: React.FC = () => {
 
       setIsPatientModalOpen(false);
       setEditingPatient(null);
+      setPatientsLoadError(null);
       const [pats, ov] = await Promise.all([
-        api.getAllPatientsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch((loadErr) => {
+          setPatientsLoadError(formatAdminApiError(loadErr, '/api/v1/admin/patients'));
+          return [];
+        }),
         api.getAdminOverview().catch(() => null)
       ]);
       setPatientsList(pats);
       if (ov) setOverview(ov);
     } catch (err: any) {
-      setPatientSaveError(err.message || 'Error saving patient record');
+      const msg = err?.message || 'Error saving patient record';
+      setPatientSaveError(
+        msg.includes('404')
+          ? 'Unable to save patient (HTTP 404): /api/v1/admin/patients endpoint was not found on the active API server. Please ensure the latest WebAPI backend is published and restarted.'
+          : msg
+      );
     } finally {
       setSavingPatient(false);
     }
@@ -2369,6 +2407,22 @@ export const AdminPortalView: React.FC = () => {
             </div>
           </div>
 
+          {cliniciansLoadError && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-5 py-3.5 text-xs text-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 font-semibold">
+                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{cliniciansLoadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={loadAllAdminData}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Retry Load
+              </button>
+            </div>
+          )}
+
           <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-sm">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
@@ -2588,7 +2642,7 @@ export const AdminPortalView: React.FC = () => {
                   password: 'Secret123!',
                   phoneNumber: '+91 98765 43210',
                   cohort: 'Adult',
-                  genderIdentity: 'Other',
+                  genderIdentity: 'Male',
                   dailyScreenQuotaMinutes: 120,
                   isAnonymous: false,
                   isEnabled: true
@@ -2600,6 +2654,23 @@ export const AdminPortalView: React.FC = () => {
               <Plus className="h-4 w-4" /> Add New Patient
             </button>
           </div>
+
+          {/* Error Banner when patient API fails */}
+          {patientsLoadError && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-5 py-3.5 text-xs text-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 font-semibold">
+                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{patientsLoadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={loadAllAdminData}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Retry Load
+              </button>
+            </div>
+          )}
 
           {/* Search & Filters */}
           <div className="bg-white px-5 py-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -2660,8 +2731,8 @@ export const AdminPortalView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                  {patientsList
-                    .filter((p: any) => {
+                  {(() => {
+                    const filteredPatients = patientsList.filter((p: any) => {
                       if (patientCohortFilter !== 'All' && p.cohort !== patientCohortFilter) return false;
                       if (patientStatusFilter === 'Active' && !p.isEnabled) return false;
                       if (patientStatusFilter === 'Disabled' && p.isEnabled) return false;
@@ -2671,8 +2742,19 @@ export const AdminPortalView: React.FC = () => {
                         return hay.includes(q);
                       }
                       return true;
-                    })
-                    .map((pat: any) => (
+                    });
+                    if (filteredPatients.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={7} className="py-10 px-4 text-center text-slate-500">
+                            {patientsLoadError
+                              ? 'Could not load registered patients from the API server. See notice above.'
+                              : 'No registered patients or guardians match your current search/filters.'}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return filteredPatients.map((pat: any) => (
                       <tr key={pat.id} className="hover:bg-slate-50/70 transition">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
@@ -2692,7 +2774,7 @@ export const AdminPortalView: React.FC = () => {
                             {pat.cohort}
                           </span>
                           <div className="text-[10px] text-slate-400 mt-0.5">
-                            {pat.genderIdentity || 'Other'}
+                            {pat.genderIdentity || "Other's"}
                           </div>
                         </td>
                         <td className="font-mono text-slate-600">{pat.phoneNumber || '—'}</td>
@@ -2742,7 +2824,10 @@ export const AdminPortalView: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 setPatientSaveError(null);
-                                setEditingPatient({ ...pat });
+                                setEditingPatient({
+                                  ...pat,
+                                  genderIdentity: normalizeGenderOption(pat.genderIdentity)
+                                });
                                 setIsPatientModalOpen(true);
                               }}
                               className="p-1.5 text-slate-500 hover:text-[#186AAB] rounded-lg hover:bg-slate-100 cursor-pointer"
@@ -2761,7 +2846,8 @@ export const AdminPortalView: React.FC = () => {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    ));
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -3207,7 +3293,6 @@ export const AdminPortalView: React.FC = () => {
                 { key: 'showFamilyPacts', label: 'Family Pacts & Supervision', desc: 'Parent-minor screen time agreements' },
                 { key: 'showOfflineForest', label: 'Offline Forest NGO', desc: 'Gamified tree planting rewards' },
                 { key: 'showCareFund', label: 'Care Fund (80G Donations)', desc: 'Tax-deductible social impact fund' },
-                { key: 'showFreeSasPill', label: '⚡ Free SAS-SV Top Pill Button', desc: 'Prominent header action badge' },
               ].map(mod => {
                 const isVisible = (visibilitySettings as any)[mod.key];
                 return (
@@ -4784,12 +4869,15 @@ export const AdminPortalView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Gender Identity</label>
-                  <input
-                    type="text"
-                    value={editingPatient.genderIdentity || ''}
+                  <select
+                    value={normalizeGenderOption(editingPatient.genderIdentity)}
                     onChange={(e) => setEditingPatient({ ...editingPatient, genderIdentity: e.target.value })}
-                    className="w-full p-2.5 rounded-xl border border-slate-300"
-                  />
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold bg-white"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other's">Other's</option>
+                  </select>
                 </div>
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Daily Screen Quota (Mins)</label>

@@ -9,7 +9,6 @@ import {
   Calendar,
   Sparkles,
   ChevronRight,
-  Zap,
   Home,
   Menu,
   X,
@@ -91,7 +90,7 @@ export const Header: React.FC<Props> = ({
     ...(isAdmin ? [{ id: 'admin-portal', label: 'ADMIN PORTAL', icon: ShieldCheck, show: true }] : []),
     ...(isClinician ? [{ id: 'clinician-portal', label: 'CLINICIAN EMR', icon: Stethoscope, show: true }] : []),
     { id: 'patient-reg', label: 'PATIENT REGISTER', show: visibility.showPatientRegistration },
-    { id: 'assessments', label: screenersLabel, show: visibility.showScreeners },
+    { id: 'assessments', label: screenersLabel, show: !!session && visibility.showScreeners },
     { id: 'adult-hub', label: 'ADULT CBT', show: visibility.showAdultCbt },
     { id: 'parent-portal', label: 'FAMILY PACTS', show: visibility.showFamilyPacts },
     { id: 'find-doctors', label: 'FIND DOCTORS', show: visibility.showDoctorsDirectory },
@@ -430,20 +429,6 @@ export const Header: React.FC<Props> = ({
             </span>
           </div>
 
-          {/* RIGHT SIDE CTA: FREE SAS-SV TEST Bright Green Pill Button (#00A878) */}
-          {visibility.showFreeSasPill && (
-            <div className="py-1 shrink-0">
-              <button
-                onClick={() => handleNavClick('assessments')}
-                className="bg-[#00A878] hover:bg-[#009268] text-white rounded-full px-3.5 sm:px-4 py-1.5 font-bold text-[11px] sm:text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-emerald-500/20 hover:shadow-emerald-500/30 transition-all cursor-pointer group shrink-0"
-              >
-                <Zap className="w-3.5 h-3.5 text-white fill-current group-hover:scale-110 transition" />
-                <span>FREE SAS-SV TEST</span>
-                <ChevronRight className="w-3.5 h-3.5 text-white transition-transform group-hover:translate-x-0.5" />
-              </button>
-            </div>
-          )}
-
         </div>
       </nav>
 
@@ -454,22 +439,14 @@ export const Header: React.FC<Props> = ({
         <div className="lg:hidden fixed inset-x-0 top-[110px] bottom-0 bg-slate-900/60 backdrop-blur-xs z-50 animate-in fade-in">
           <div className="bg-white w-full max-h-[85vh] overflow-y-auto shadow-2xl border-b-4 border-[#1672B9] p-5 space-y-5">
             
-            {/* Quick Action Buttons */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Quick Action Button */}
+            <div className="flex">
               <button
                 onClick={() => handleNavClick('find-doctors')}
-                className="p-3 rounded-2xl bg-[#1672B9] text-white font-bold text-xs uppercase flex items-center justify-center gap-2 shadow-sm"
+                className="w-full p-3 rounded-2xl bg-[#1672B9] text-white font-bold text-xs uppercase flex items-center justify-center gap-2 shadow-sm"
               >
                 <Calendar className="w-4 h-4" />
                 <span>Book Doctor</span>
-              </button>
-
-              <button
-                onClick={() => handleNavClick('assessments')}
-                className="p-3 rounded-2xl bg-[#00A878] text-white font-bold text-xs uppercase flex items-center justify-center gap-2 shadow-sm"
-              >
-                <Zap className="w-4 h-4 fill-current" />
-                <span>Free Test</span>
               </button>
             </div>
 

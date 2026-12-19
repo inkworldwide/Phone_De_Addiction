@@ -103,6 +103,13 @@ export const AssessmentEngineView: React.FC<Props> = ({
   const isPatient = Boolean(session && !isClinicianOrAdmin);
 
   useEffect(() => {
+    if (!session) {
+      setSelectedAssessment(null);
+      setSessionId(null);
+      setResult(null);
+      setAnswers({});
+      setActiveTarget(null);
+    }
     setConsultations(getPatientConsultations(session || null));
     const unsub = subscribeWorkflowStore(() => {
       setConsultations(getPatientConsultations(session || null));
@@ -115,11 +122,11 @@ export const AssessmentEngineView: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    // Only auto-start public initialCode when NOT logged in as a patient (patients only attempt prescribed screeners)
-    if (initialCode && !isPatient && assessments.length > 0) {
+    // Only auto-start initialCode for authenticated clinicians/admins; never auto-start for logged-out visitors or patients
+    if (session && isClinicianOrAdmin && initialCode && assessments.length > 0) {
       startAssessment(initialCode);
     }
-  }, [initialCode, isPatient, assessments]);
+  }, [session, isClinicianOrAdmin, initialCode, assessments]);
 
   const loadAssessments = async () => {
     try {
@@ -136,6 +143,10 @@ export const AssessmentEngineView: React.FC<Props> = ({
     code: string,
     prescribedTarget?: { consultationId: string; screeningId: string; doctorName: string }
   ) => {
+    if (!session) {
+      onNavigateToAuth?.();
+      return;
+    }
     setLoading(true);
     setResult(null);
     setActiveTarget(prescribedTarget || null);
@@ -605,6 +616,45 @@ export const AssessmentEngineView: React.FC<Props> = ({
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  // --- REQUIRE AUTHENTICATION BEFORE ACCESSING ANY SCREENING TEST ---
+  if (!session) {
+    return (
+      <div className="py-14 px-4 text-center">
+        <div className="max-w-md mx-auto bg-white p-8 rounded-3xl shadow-sm border border-slate-200 space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#f0f7fc] text-[#186AAB] border border-[#cde2f2] flex items-center justify-center mx-auto shadow-xs">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-black text-slate-900 font-['Raleway',sans-serif]">
+            Sign In Required for Clinical Screenings
+          </h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Diagnostic screening tests are prescribed strictly to registered patients after consultation booking. Please sign in or create an account to view screenings prescribed by your doctor.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {onNavigateToAuth && (
+              <button
+                type="button"
+                onClick={onNavigateToAuth}
+                className="medi-btn medi-btn-primary w-full cursor-pointer font-bold shadow-md"
+              >
+                Sign In
+              </button>
+            )}
+            {onNavigateToRegister && (
+              <button
+                type="button"
+                onClick={onNavigateToRegister}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs cursor-pointer"
+              >
+                Patient Register
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
