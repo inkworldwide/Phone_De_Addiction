@@ -138,8 +138,12 @@ export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice,
                 {invoice.paymentMethod === 'Card' && <CreditCard className="w-3.5 h-3.5 text-blue-600" />}
                 {invoice.paymentMethod === 'NetBanking' && <Building2 className="w-3.5 h-3.5 text-cyan-600" />}
                 {invoice.paymentMethod === 'Cash' && <Banknote className="w-3.5 h-3.5 text-[#1672B9]" />}
-                {invoice.paymentMethod === 'NGO Sponsored (Free)' && <HeartHandshake className="w-3.5 h-3.5 text-[#1672B9]" />}
-                {invoice.paymentMethod === 'NGO Sponsored (Free)' ? 'NGO Free Care Fund' : invoice.paymentMethod}
+                {(invoice.paymentMethod === 'NGO Sponsored (Free)' || invoice.paymentMethod === 'Govt / NGO Scheme') && <HeartHandshake className="w-3.5 h-3.5 text-[#1672B9]" />}
+                {invoice.paymentMethod === 'Govt / NGO Scheme'
+                  ? `${invoice.schemeCode || 'Care Scheme'}`
+                  : invoice.paymentMethod === 'NGO Sponsored (Free)'
+                  ? 'NGO Free Care Fund'
+                  : invoice.paymentMethod}
               </span>
             </div>
             <div>
@@ -232,7 +236,33 @@ export const MedicalInvoiceModal: React.FC<Props> = ({ isOpen, onClose, invoice,
             </div>
 
             <div className="w-full sm:w-64 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs">
-              {invoice.paymentMethod === 'NGO Sponsored (Free)' ? (
+              {invoice.paymentMethod === 'Govt / NGO Scheme' ? (
+                <>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Approved Scheme:</span>
+                    <span className="font-mono font-bold text-slate-900">{invoice.schemeCode || 'SCHEME'}</span>
+                  </div>
+                  <div className="flex justify-between text-[#1672B9] font-semibold">
+                    <span>Patient Waiver:</span>
+                    <span className="font-mono">{invoice.patientSubsidyPercent ?? 100}% Off</span>
+                  </div>
+                  {Number(invoice.sponsorCoveredAmount) > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Sponsor Settlement:</span>
+                      <span className="font-mono">₹{Number(invoice.sponsorCoveredAmount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="border-t border-slate-300 pt-2 flex justify-between font-black text-sm text-slate-900">
+                    <span>Patient Payable:</span>
+                    <span className="text-[#1672B9] font-mono font-black">
+                      ₹{invoice.totalAmount.toFixed(2)} {invoice.totalAmount === 0 ? '(FREE)' : ''}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-medium pt-1">
+                    {invoice.schemeName || 'Approved Welfare Scheme'}
+                  </div>
+                </>
+              ) : invoice.paymentMethod === 'NGO Sponsored (Free)' ? (
                 <>
                   <div className="flex justify-between text-slate-600">
                     <span>Clinical Gross Fee:</span>

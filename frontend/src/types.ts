@@ -141,7 +141,7 @@ export interface LinkedChild {
   }[];
 }
 
-export type PaymentMethodType = 'UPI' | 'Card' | 'NetBanking' | 'Cash' | 'NGO Sponsored (Free)';
+export type PaymentMethodType = 'UPI' | 'Card' | 'NetBanking' | 'Cash' | 'NGO Sponsored (Free)' | 'Govt / NGO Scheme';
 export type AppointmentPaymentStatus = 'In Progress' | 'Completed' | 'Cancelled & Refunded' | 'Pending Payment';
 
 export interface PlatformVisibilitySettings {
@@ -196,6 +196,21 @@ export interface MedicalInvoice {
   status: 'PAID' | 'REFUNDED' | 'PENDING';
   refundReference?: string;
   refundDate?: string;
+  // Care Scheme / Govt / NGO Subsidy & Sponsor Settlement Metadata
+  schemeId?: string;
+  schemeCode?: string;
+  schemeName?: string;
+  schemeCategory?: SponsorSchemeCategory;
+  beneficiaryIdNumber?: string;
+  patientSubsidyPercent?: number;
+  sponsorPaymentPercent?: number;
+  sponsorCoveredAmount?: number;
+  schemeShareRates?: {
+    doctorSharePercent: number;
+    hospitalSharePercent: number;
+    diagnosticCentreSharePercent: number;
+    platformFeePercent: number;
+  };
 }
 
 export interface PrescriptionMedication {
@@ -472,5 +487,71 @@ export interface HeaderContentSettings {
   emailAddress: string;
   helplineCardLabel: string;
   helplineNumber: string;
+}
+
+export type RevenueStakeholderType = 'Doctor' | 'Hospital' | 'DiagnosticCentre' | 'PlatformFee' | 'Other';
+export type RevenueServiceScope = 'Consultation' | 'DiagnosticTest' | 'Therapy' | 'All';
+export type RevenueAllocationType = 'Percentage' | 'FixedAmount';
+
+export interface RevenueShareRule {
+  id: string;
+  name: string;
+  stakeholderType: RevenueStakeholderType;
+  partnerName: string;
+  serviceScope: RevenueServiceScope;
+  allocationType: RevenueAllocationType;
+  shareValue: number;
+  isActive: boolean;
+  notes?: string;
+  updatedAtUtc?: string;
+}
+
+export type SponsorSchemeCategory = 'GovtScheme' | 'NGOScheme' | 'CorporateCSR' | 'InsuranceGrant' | 'ClinicCharity';
+
+export interface SponsorScheme {
+  id: string;
+  schemeCode: string;
+  name: string;
+  category: SponsorSchemeCategory;
+  sponsorOrganization: string;
+  patientSubsidyPercent: number;
+  sponsorPaymentPercent: number;
+  maxCoverageCapInr: number;
+  doctorSharePercent: number;
+  hospitalSharePercent: number;
+  diagnosticCentreSharePercent: number;
+  platformFeePercent: number;
+  appliesToConsultations: boolean;
+  appliesToDiagnosticTests: boolean;
+  appliesToTherapies: boolean;
+  isActive: boolean;
+  notes?: string;
+  updatedAtUtc?: string;
+  approvedPatientsCount?: number;
+}
+
+export interface PatientSchemeApproval {
+  id: string;
+  patientUserId?: string;
+  patientEmail: string;
+  patientName: string;
+  schemeId: string;
+  schemeCode?: string;
+  schemeName?: string;
+  schemeCategory?: SponsorSchemeCategory;
+  patientSubsidyPercent?: number;
+  beneficiaryIdNumber: string;
+  approvalStatus: 'Approved' | 'Pending' | 'Revoked';
+  approvedByEmail?: string;
+  notes?: string;
+  approvedAtUtc?: string;
+}
+
+export interface ApprovedPatientSchemeOption {
+  approvalId: string;
+  beneficiaryIdNumber: string;
+  approvalStatus: string;
+  approvedAtUtc?: string;
+  scheme: SponsorScheme;
 }
 

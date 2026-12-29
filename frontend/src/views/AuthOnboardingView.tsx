@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api, saveSession } from '../api/client';
 import { UserSession } from '../types';
+import { EmailOtpVerificationCard, RegistrationOtpState } from '../components/EmailOtpVerificationCard';
 import { 
   ShieldCheck, 
   Lock, 
@@ -31,6 +32,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   const [cohort, setCohort] = useState<'Adult' | 'Parent'>(initialCohort === 'Parent' ? 'Parent' : 'Adult');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [otpState, setOtpState] = useState<RegistrationOtpState | null>(null);
 
   // Form Fields
   const [email, setEmail] = useState('');
@@ -53,33 +55,64 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
         saveSession(session);
         onSuccess(session);
       } else {
-        if (cohort === 'Adult') {
-          const session = await api.registerAdult({
-            email,
-            password,
-            firstName,
-            lastName,
-            gender,
-            isAnonymous
+        const res =
+          cohort === 'Adult'
+            ? await api.registerAdult({
+                email,
+                password,
+                firstName,
+                lastName,
+                gender,
+                isAnonymous
+              })
+            : await api.registerParent({
+                email,
+                password,
+                firstName,
+                lastName,
+                phoneNumber,
+                consentDPDP: dpdpConsent
+              });
+
+        if (res?.requiresOtpVerification || res?.pendingAdminApproval || !res?.token) {
+          setOtpState({
+            email: res.email || email,
+            displayName: res.displayName,
+            fromEmail: res.fromEmail,
+            sentViaSmtp: res.sentViaSmtp,
+            smtpError: res.smtpError,
+            devOtpPreview: res.devOtpPreview,
+            requiresAdminApproval: res.requiresAdminApproval,
+            pendingAdminApproval: res.pendingAdminApproval
           });
-          saveSession(session);
-          onSuccess(session);
-        } else {
-          const session = await api.registerParent({
-            email,
-            password,
-            firstName,
-            lastName,
-            phoneNumber,
-            consentDPDP: dpdpConsent
-          });
-          saveSession(session);
-          onSuccess(session);
+          return;
         }
+
+        saveSession(res);
+        onSuccess(res);
       }
     } catch (err: any) {
       const msg = err.message || '';
-      if (mode === 'login' && (msg.includes('Invalid email') || msg.includes('not found') || msg.includes('Operation failed'))) {
+      if (msg.startsWith('EMAIL_NOT_VERIFIED')) {
+        try {
+          const resend = await api.resendRegistrationOtp(email);
+          setOtpState({
+            email,
+            fromEmail: resend.fromEmail,
+            sentViaSmtp: resend.sentViaSmtp,
+            smtpError: resend.smtpError,
+            devOtpPreview: resend.devOtpPreview
+          });
+          return;
+        } catch {
+          setError('Your email is not verified yet. Please verify your registration OTP.');
+        }
+      } else if (msg.startsWith('PENDING_ADMIN_APPROVAL')) {
+        setOtpState({
+          email,
+          pendingAdminApproval: true
+        });
+      } else if (mode === 'login' && (msg.includes('Invalid email') || msg.includes('not found') || msg.includes('Operation failed'))) {
         setError('Invalid email or password. If this is your first time, click "Create Account" above.');
       } else {
         setError(msg || 'Authentication failed. Please verify your details.');
@@ -105,7 +138,22 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
       </div>
 
       <div className="max-w-xl mx-auto space-y-6">
-        {/* Form Card */}
+        {otpState ? (
+          <EmailOtpVerificationCard
+            state={otpState}
+            onVerifiedSession={(session) => {
+              setOtpState(null);
+              saveSession(session);
+              onSuccess(session);
+            }}
+            onBackToLogin={() => {
+              setOtpState(null);
+              setMode('login');
+              setError(null);
+            }}
+          />
+        ) : (
+        /* Form Card */
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-7">
           {/* Tab Selection */}
           <div className="flex border-b border-slate-200 mb-6">
@@ -331,6 +379,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* Privacy & Clinical Notice Pill */}
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">

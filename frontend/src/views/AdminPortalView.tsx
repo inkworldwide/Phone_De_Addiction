@@ -44,9 +44,32 @@ import {
   Upload,
   Camera,
   Calendar,
-  Power
+  Power,
+  Mail,
+  Send,
+  UserCheck,
+  Calculator
 } from 'lucide-react';
-import { PlatformVisibilitySettings, ClinicalConsultationRecord, MedicalPrescription, HeaderContentSettings } from '../types';
+import {
+  PlatformVisibilitySettings,
+  ClinicalConsultationRecord,
+  MedicalPrescription,
+  HeaderContentSettings,
+  RevenueShareRule,
+  RevenueStakeholderType,
+  RevenueServiceScope,
+  RevenueAllocationType,
+  SponsorScheme,
+  SponsorSchemeCategory,
+  PatientSchemeApproval
+} from '../types';
+import {
+  calculateRevenueBreakdown,
+  calculateSchemeCoverage,
+  STAKEHOLDER_META,
+  SCOPE_LABELS,
+  SCHEME_CATEGORY_META
+} from '../api/revenueUtils';
 import {
   getStoredPlatformVisibility,
   savePlatformVisibility,
@@ -69,7 +92,7 @@ import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 
 export const AdminPortalView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'therapies' | 'audit' | 'visibility'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'therapies' | 'email-approvals' | 'revenue' | 'audit' | 'visibility'>('overview');
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -118,6 +141,51 @@ export const AdminPortalView: React.FC = () => {
   const [isTherapyModalOpen, setIsTherapyModalOpen] = useState(false);
   const [savingTherapy, setSavingTherapy] = useState(false);
   const [therapySaveError, setTherapySaveError] = useState<string | null>(null);
+
+  // Admin Email SMTP Config & Registration Approval Queue
+  const [pendingRegistrations, setPendingRegistrations] = useState<any[]>([]);
+  const [emailConfig, setEmailConfig] = useState<any>({
+    fromEmail: 'care@phonedetox.org',
+    fromName: 'PhoneDeAddict Clinic',
+    smtpHost: '',
+    smtpPort: 587,
+    enableSsl: true,
+    smtpUsername: '',
+    smtpPassword: '',
+    hasPassword: false,
+    isSmtpConfigured: false,
+    requireEmailOtp: true,
+    requireAdminApproval: true,
+    adminNotificationEmail: 'admin@phonedetox.org'
+  });
+  const [savingEmailConfig, setSavingEmailConfig] = useState(false);
+  const [testEmailTarget, setTestEmailTarget] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [emailTestStatus, setEmailTestStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Revenue Sharing State
+  const [revenueRules, setRevenueRules] = useState<RevenueShareRule[]>([]);
+  const [revenueLoadError, setRevenueLoadError] = useState<string | null>(null);
+  const [editingRevenueRule, setEditingRevenueRule] = useState<Partial<RevenueShareRule> | null>(null);
+  const [isRevenueModalOpen, setIsRevenueModalOpen] = useState(false);
+  const [savingRevenueRule, setSavingRevenueRule] = useState(false);
+  const [revenueSaveError, setRevenueSaveError] = useState<string | null>(null);
+  const [simConsultFee, setSimConsultFee] = useState(1500);
+  const [simDiagnosticFee, setSimDiagnosticFee] = useState(600);
+  const [simTherapyFee, setSimTherapyFee] = useState(500);
+
+  // Govt & NGO Care Schemes + Patient Approvals State
+  const [revenueSubTab, setRevenueSubTab] = useState<'rules' | 'schemes' | 'approvals'>('rules');
+  const [schemesList, setSchemesList] = useState<SponsorScheme[]>([]);
+  const [schemeApprovalsList, setSchemeApprovalsList] = useState<PatientSchemeApproval[]>([]);
+  const [editingScheme, setEditingScheme] = useState<Partial<SponsorScheme> | null>(null);
+  const [isSchemeModalOpen, setIsSchemeModalOpen] = useState(false);
+  const [savingScheme, setSavingScheme] = useState(false);
+  const [schemeSaveError, setSchemeSaveError] = useState<string | null>(null);
+  const [editingApproval, setEditingApproval] = useState<Partial<PatientSchemeApproval> | null>(null);
+  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
+  const [savingApproval, setSavingApproval] = useState(false);
+  const [approvalSaveError, setApprovalSaveError] = useState<string | null>(null);
   const [specialtyActionMode, setSpecialtyActionMode] = useState<'none' | 'add' | 'edit'>('none');
   const [specialtyDraftInput, setSpecialtyDraftInput] = useState('');
   const [isSpecialtyManagerOpen, setIsSpecialtyManagerOpen] = useState(false);
@@ -206,8 +274,9 @@ export const AdminPortalView: React.FC = () => {
     setPatientsLoadError(null);
     setCliniciansLoadError(null);
     setTherapiesLoadError(null);
+    setRevenueLoadError(null);
     try {
-      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats, thps] = await Promise.all([
+      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats, thps, emailCfg, pendRegs, revRules, schemesData, schemeAppData] = await Promise.all([
         api.getAdminOverview().catch(() => null),
         api.getAdminEscalations().catch(() => []),
         api.getScreeningSubmissions().catch(() => []),
@@ -227,7 +296,15 @@ export const AdminPortalView: React.FC = () => {
         api.getAllTherapiesAdmin().catch((err) => {
           setTherapiesLoadError(formatAdminApiError(err, '/api/v1/admin/therapies/all'));
           return [];
-        })
+        }),
+        api.getEmailSettingsAdmin().catch(() => null),
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllRevenueSharesAdmin().catch((err) => {
+          setRevenueLoadError(formatAdminApiError(err, '/api/v1/admin/revenue-shares'));
+          return [];
+        }),
+        api.getAllSchemesAdmin().catch(() => []),
+        api.getAllSchemeApprovalsAdmin().catch(() => [])
       ]);
 
       if (ov) setOverview(ov);
@@ -239,6 +316,16 @@ export const AdminPortalView: React.FC = () => {
       if (tests) setAssessmentsList(tests);
       if (pats) setPatientsList(pats);
       if (thps) setTherapiesList(thps);
+      if (Array.isArray(revRules)) setRevenueRules(revRules);
+      if (Array.isArray(schemesData)) setSchemesList(schemesData);
+      if (Array.isArray(schemeAppData)) setSchemeApprovalsList(schemeAppData);
+      if (emailCfg) {
+        setEmailConfig((prev: any) => ({ ...prev, ...emailCfg, smtpPassword: '' }));
+        if (!testEmailTarget && emailCfg.adminNotificationEmail) {
+          setTestEmailTarget(emailCfg.adminNotificationEmail);
+        }
+      }
+      if (pendRegs) setPendingRegistrations(pendRegs);
 
       const baseSpecs = Array.isArray(specs) && specs.length > 0 ? specs : getStoredClinicalSpecialties();
       const docSpecs = (Array.isArray(docs) ? docs : [])
@@ -838,6 +925,402 @@ export const AdminPortalView: React.FC = () => {
   };
 
   // -------------------------------------------------------------
+  // Revenue Sharing Management Handlers
+  // -------------------------------------------------------------
+  const openAddRevenueRule = () => {
+    setRevenueSaveError(null);
+    setEditingRevenueRule({
+      name: '',
+      stakeholderType: 'DiagnosticCentre',
+      partnerName: '',
+      serviceScope: 'DiagnosticTest',
+      allocationType: 'Percentage',
+      shareValue: 10,
+      isActive: true,
+      notes: ''
+    });
+    setIsRevenueModalOpen(true);
+  };
+
+  const openEditRevenueRule = (rule: RevenueShareRule) => {
+    setRevenueSaveError(null);
+    setEditingRevenueRule({ ...rule });
+    setIsRevenueModalOpen(true);
+  };
+
+  const handleSaveRevenueRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRevenueRule || savingRevenueRule) return;
+    const cleanName = (editingRevenueRule.name || '').trim();
+    const numericValue = Number(editingRevenueRule.shareValue ?? 0);
+    if (!cleanName) {
+      setRevenueSaveError('Please enter a revenue share rule name.');
+      return;
+    }
+    if (Number.isNaN(numericValue) || numericValue < 0) {
+      setRevenueSaveError('Share value must be 0 or greater.');
+      return;
+    }
+    if (editingRevenueRule.allocationType === 'Percentage' && numericValue > 100) {
+      setRevenueSaveError('Percentage share cannot exceed 100%.');
+      return;
+    }
+
+    setRevenueSaveError(null);
+    setSavingRevenueRule(true);
+    try {
+      const payload = {
+        name: cleanName,
+        stakeholderType: editingRevenueRule.stakeholderType || 'Doctor',
+        partnerName: (editingRevenueRule.partnerName || cleanName).trim(),
+        serviceScope: editingRevenueRule.serviceScope || 'Consultation',
+        allocationType: editingRevenueRule.allocationType || 'Percentage',
+        shareValue: numericValue,
+        isActive: editingRevenueRule.isActive !== false,
+        notes: (editingRevenueRule.notes || '').trim()
+      };
+
+      if (editingRevenueRule.id) {
+        await api.updateRevenueShareAdmin(editingRevenueRule.id, payload);
+        showToast(`✓ Revenue share rule "${payload.name}" updated.`);
+      } else {
+        await api.createRevenueShareAdmin(payload);
+        showToast(`✓ Revenue share rule "${payload.name}" added.`);
+      }
+
+      setIsRevenueModalOpen(false);
+      setEditingRevenueRule(null);
+      const updatedList = await api.getAllRevenueSharesAdmin();
+      if (Array.isArray(updatedList)) setRevenueRules(updatedList);
+    } catch (err: any) {
+      setRevenueSaveError(err?.message || 'Unable to save revenue share rule.');
+    } finally {
+      setSavingRevenueRule(false);
+    }
+  };
+
+  const handleToggleRevenueRuleActive = async (rule: RevenueShareRule) => {
+    try {
+      const nextActive = !rule.isActive;
+      await api.updateRevenueShareAdmin(rule.id, {
+        name: rule.name,
+        stakeholderType: rule.stakeholderType,
+        partnerName: rule.partnerName,
+        serviceScope: rule.serviceScope,
+        allocationType: rule.allocationType,
+        shareValue: rule.shareValue,
+        isActive: nextActive,
+        notes: rule.notes || ''
+      });
+      showToast(`✓ "${rule.name}" ${nextActive ? 'enabled' : 'disabled'}.`);
+      const updatedList = await api.getAllRevenueSharesAdmin();
+      if (Array.isArray(updatedList)) setRevenueRules(updatedList);
+    } catch (err: any) {
+      alert(err?.message || 'Error updating revenue rule status.');
+    }
+  };
+
+  const handleDeleteRevenueRule = async (rule: RevenueShareRule) => {
+    if (!window.confirm(`Delete revenue sharing rule "${rule.name}" (${rule.partnerName})? This will immediately recalculate ledger distributions.`)) return;
+    try {
+      await api.deleteRevenueShareAdmin(rule.id);
+      showToast(`✓ Deleted revenue rule "${rule.name}".`);
+      const updatedList = await api.getAllRevenueSharesAdmin();
+      if (Array.isArray(updatedList)) setRevenueRules(updatedList);
+    } catch (err: any) {
+      alert(err?.message || 'Error deleting revenue share rule.');
+    }
+  };
+
+  // -------------------------------------------------------------
+  // Govt & NGO Care Schemes + Patient Approval Handlers
+  // -------------------------------------------------------------
+  const openAddScheme = () => {
+    setSchemeSaveError(null);
+    setEditingScheme({
+      schemeCode: '',
+      name: '',
+      category: 'GovtScheme',
+      sponsorOrganization: '',
+      patientSubsidyPercent: 100,
+      sponsorPaymentPercent: 100,
+      maxCoverageCapInr: 0,
+      doctorSharePercent: 60,
+      hospitalSharePercent: 20,
+      diagnosticCentreSharePercent: 10,
+      platformFeePercent: 10,
+      appliesToConsultations: true,
+      appliesToDiagnosticTests: true,
+      appliesToTherapies: true,
+      isActive: true,
+      notes: ''
+    });
+    setIsSchemeModalOpen(true);
+  };
+
+  const openEditScheme = (scheme: SponsorScheme) => {
+    setSchemeSaveError(null);
+    setEditingScheme({ ...scheme });
+    setIsSchemeModalOpen(true);
+  };
+
+  const handleSaveScheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingScheme || savingScheme) return;
+    const cleanCode = (editingScheme.schemeCode || '').trim().toUpperCase();
+    const cleanName = (editingScheme.name || '').trim();
+    if (!cleanCode || !cleanName) {
+      setSchemeSaveError('Scheme Code and Scheme Name are required.');
+      return;
+    }
+
+    setSchemeSaveError(null);
+    setSavingScheme(true);
+    try {
+      const payload = {
+        schemeCode: cleanCode,
+        name: cleanName,
+        category: editingScheme.category || 'GovtScheme',
+        sponsorOrganization: (editingScheme.sponsorOrganization || cleanName).trim(),
+        patientSubsidyPercent: Number(editingScheme.patientSubsidyPercent ?? 100),
+        sponsorPaymentPercent: Number(editingScheme.sponsorPaymentPercent ?? 100),
+        maxCoverageCapInr: Number(editingScheme.maxCoverageCapInr ?? 0),
+        doctorSharePercent: Number(editingScheme.doctorSharePercent ?? 60),
+        hospitalSharePercent: Number(editingScheme.hospitalSharePercent ?? 20),
+        diagnosticCentreSharePercent: Number(editingScheme.diagnosticCentreSharePercent ?? 10),
+        platformFeePercent: Number(editingScheme.platformFeePercent ?? 10),
+        appliesToConsultations: editingScheme.appliesToConsultations !== false,
+        appliesToDiagnosticTests: editingScheme.appliesToDiagnosticTests !== false,
+        appliesToTherapies: editingScheme.appliesToTherapies !== false,
+        isActive: editingScheme.isActive !== false,
+        notes: (editingScheme.notes || '').trim()
+      };
+
+      if (editingScheme.id) {
+        await api.updateSchemeAdmin(editingScheme.id, payload);
+        showToast(`✓ Scheme "${payload.name}" updated.`);
+      } else {
+        await api.createSchemeAdmin(payload);
+        showToast(`✓ Scheme "${payload.name}" created.`);
+      }
+
+      setIsSchemeModalOpen(false);
+      setEditingScheme(null);
+      const [sc, ap] = await Promise.all([
+        api.getAllSchemesAdmin(),
+        api.getAllSchemeApprovalsAdmin()
+      ]);
+      if (Array.isArray(sc)) setSchemesList(sc);
+      if (Array.isArray(ap)) setSchemeApprovalsList(ap);
+    } catch (err: any) {
+      setSchemeSaveError(err?.message || 'Unable to save scheme.');
+    } finally {
+      setSavingScheme(false);
+    }
+  };
+
+  const handleToggleSchemeActive = async (scheme: SponsorScheme) => {
+    try {
+      const nextActive = !scheme.isActive;
+      await api.updateSchemeAdmin(scheme.id, {
+        ...scheme,
+        isActive: nextActive
+      });
+      showToast(`✓ Scheme "${scheme.schemeCode}" ${nextActive ? 'activated' : 'paused'}.`);
+      const sc = await api.getAllSchemesAdmin();
+      if (Array.isArray(sc)) setSchemesList(sc);
+    } catch (err: any) {
+      alert(err?.message || 'Error updating scheme status.');
+    }
+  };
+
+  const handleDeleteScheme = async (scheme: SponsorScheme) => {
+    if (!window.confirm(`Delete care scheme "${scheme.name}" (${scheme.schemeCode}) and its patient enrollments?`)) return;
+    try {
+      await api.deleteSchemeAdmin(scheme.id);
+      showToast(`✓ Deleted scheme "${scheme.schemeCode}".`);
+      const [sc, ap] = await Promise.all([
+        api.getAllSchemesAdmin(),
+        api.getAllSchemeApprovalsAdmin()
+      ]);
+      if (Array.isArray(sc)) setSchemesList(sc);
+      if (Array.isArray(ap)) setSchemeApprovalsList(ap);
+    } catch (err: any) {
+      alert(err?.message || 'Error deleting scheme.');
+    }
+  };
+
+  const openApprovePatientForScheme = (prefillPatient?: any, prefillSchemeId?: string) => {
+    setApprovalSaveError(null);
+    const defaultSchemeId = prefillSchemeId || schemesList.find(s => s.isActive)?.id || schemesList[0]?.id || '';
+    setEditingApproval({
+      patientUserId: prefillPatient?.id,
+      patientEmail: prefillPatient?.email || '',
+      patientName: prefillPatient?.displayName || '',
+      schemeId: defaultSchemeId,
+      beneficiaryIdNumber: '',
+      approvalStatus: 'Approved',
+      notes: ''
+    });
+    setIsApprovalModalOpen(true);
+  };
+
+  const handleSavePatientApproval = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingApproval || savingApproval) return;
+    const email = (editingApproval.patientEmail || '').trim().toLowerCase();
+    if (!email || !editingApproval.schemeId) {
+      setApprovalSaveError('Please select or enter Patient Email and Care Scheme.');
+      return;
+    }
+
+    setApprovalSaveError(null);
+    setSavingApproval(true);
+    try {
+      await api.upsertPatientSchemeApprovalAdmin({
+        patientUserId: editingApproval.patientUserId || undefined,
+        patientEmail: email,
+        patientName: (editingApproval.patientName || email).trim(),
+        schemeId: editingApproval.schemeId,
+        beneficiaryIdNumber: (editingApproval.beneficiaryIdNumber || '').trim(),
+        approvalStatus: editingApproval.approvalStatus || 'Approved',
+        notes: (editingApproval.notes || '').trim()
+      });
+      showToast(`✓ Scheme enrollment saved for ${editingApproval.patientName || email}.`);
+      setIsApprovalModalOpen(false);
+      setEditingApproval(null);
+      const [sc, ap] = await Promise.all([
+        api.getAllSchemesAdmin(),
+        api.getAllSchemeApprovalsAdmin()
+      ]);
+      if (Array.isArray(sc)) setSchemesList(sc);
+      if (Array.isArray(ap)) setSchemeApprovalsList(ap);
+    } catch (err: any) {
+      setApprovalSaveError(err?.message || 'Unable to save patient scheme enrollment.');
+    } finally {
+      setSavingApproval(false);
+    }
+  };
+
+  const handleToggleApprovalStatus = async (approval: PatientSchemeApproval) => {
+    const nextStatus = approval.approvalStatus === 'Approved' ? 'Revoked' : 'Approved';
+    try {
+      await api.updatePatientSchemeApprovalAdmin(approval.id, { approvalStatus: nextStatus });
+      showToast(`✓ ${approval.patientName} scheme status set to ${nextStatus}.`);
+      const [sc, ap] = await Promise.all([
+        api.getAllSchemesAdmin(),
+        api.getAllSchemeApprovalsAdmin()
+      ]);
+      if (Array.isArray(sc)) setSchemesList(sc);
+      if (Array.isArray(ap)) setSchemeApprovalsList(ap);
+    } catch (err: any) {
+      alert(err?.message || 'Error updating approval status.');
+    }
+  };
+
+  const handleDeleteApproval = async (approval: PatientSchemeApproval) => {
+    if (!window.confirm(`Remove scheme approval for "${approval.patientName}" (${approval.schemeCode})?`)) return;
+    try {
+      await api.deletePatientSchemeApprovalAdmin(approval.id);
+      showToast(`✓ Removed scheme approval for ${approval.patientName}.`);
+      const [sc, ap] = await Promise.all([
+        api.getAllSchemesAdmin(),
+        api.getAllSchemeApprovalsAdmin()
+      ]);
+      if (Array.isArray(sc)) setSchemesList(sc);
+      if (Array.isArray(ap)) setSchemeApprovalsList(ap);
+    } catch (err: any) {
+      alert(err?.message || 'Error removing approval.');
+    }
+  };
+
+  // -------------------------------------------------------------
+  // Email Config & Registration Approval Queue
+  // -------------------------------------------------------------
+  const handleSaveEmailConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingEmailConfig) return;
+    setSavingEmailConfig(true);
+    setEmailTestStatus(null);
+    try {
+      const saved = await api.updateEmailSettingsAdmin({
+        fromEmail: emailConfig.fromEmail,
+        fromName: emailConfig.fromName,
+        smtpHost: emailConfig.smtpHost,
+        smtpPort: Number(emailConfig.smtpPort) || 587,
+        enableSsl: Boolean(emailConfig.enableSsl),
+        smtpUsername: emailConfig.smtpUsername,
+        smtpPassword: emailConfig.smtpPassword?.trim() ? emailConfig.smtpPassword.trim() : undefined,
+        requireEmailOtp: Boolean(emailConfig.requireEmailOtp),
+        requireAdminApproval: Boolean(emailConfig.requireAdminApproval),
+        adminNotificationEmail: emailConfig.adminNotificationEmail
+      });
+      setEmailConfig((prev: any) => ({ ...prev, ...saved, smtpPassword: '' }));
+      showToast(`✓ Email & Verification Policy saved (Sender: ${saved.fromEmail}).`);
+    } catch (err: any) {
+      setEmailTestStatus({ ok: false, msg: err?.message || 'Failed to save email settings.' });
+    } finally {
+      setSavingEmailConfig(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    if (!testEmailTarget.trim() || sendingTestEmail) return;
+    setSendingTestEmail(true);
+    setEmailTestStatus(null);
+    try {
+      const res = await api.testEmailSettingsAdmin(testEmailTarget.trim(), {
+        fromEmail: emailConfig.fromEmail,
+        fromName: emailConfig.fromName,
+        smtpHost: emailConfig.smtpHost,
+        smtpPort: Number(emailConfig.smtpPort) || 587,
+        enableSsl: Boolean(emailConfig.enableSsl),
+        smtpUsername: emailConfig.smtpUsername,
+        smtpPassword: emailConfig.smtpPassword?.trim() ? emailConfig.smtpPassword.trim() : undefined
+      });
+      setEmailTestStatus({ ok: true, msg: res.message || `Test OTP email sent to ${testEmailTarget.trim()}!` });
+    } catch (err: any) {
+      setEmailTestStatus({ ok: false, msg: err?.message || 'Test email delivery failed.' });
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
+  const handleApproveRegistration = async (reg: any) => {
+    try {
+      await api.approveRegistrationAdmin(reg.id);
+      showToast(`✓ Approved & activated ${reg.displayName} (${reg.email}).`);
+      const [pend, pats, ov] = await Promise.all([
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPendingRegistrations(pend);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+    } catch (err: any) {
+      alert(err?.message || 'Error approving registration');
+    }
+  };
+
+  const handleRejectRegistration = async (reg: any) => {
+    const reason = window.prompt(`Optional reason for rejecting ${reg.displayName} (${reg.email}):`, '');
+    if (reason === null) return;
+    try {
+      await api.rejectRegistrationAdmin(reg.id, reason);
+      showToast(`✓ Rejected registration for ${reg.email}.`);
+      const [pend, pats] = await Promise.all([
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch(() => [])
+      ]);
+      setPendingRegistrations(pend);
+      setPatientsList(pats);
+    } catch (err: any) {
+      alert(err?.message || 'Error rejecting registration');
+    }
+  };
+
+  // -------------------------------------------------------------
   // Assessment Question Items & Rating Scales Management
   // -------------------------------------------------------------
   const handleOpenQuestionsManager = async (assessment: any) => {
@@ -1045,10 +1528,10 @@ export const AdminPortalView: React.FC = () => {
       {/* 100% Full-Width Healthcare Banner with Relative Image */}
       <div className="relative w-full bg-[#09234B] text-white overflow-hidden py-10 lg:py-14 border-b border-slate-200">
         <div 
-          className="absolute inset-0 bg-cover bg-center opacity-25"
+          className="absolute inset-0 bg-cover bg-center opacity-55"
           style={{ backgroundImage: `url('/images/hero/hero-doctor-consultation.jpg')`, backgroundPosition: 'center 35%' }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/92 via-[#09234B]/70 to-[#09234B]/20" />
         
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 text-white">
@@ -1105,6 +1588,8 @@ export const AdminPortalView: React.FC = () => {
           { key: 'patients', label: 'Patients & Guardians', icon: Users, count: patientsList.length },
           { key: 'screeners', label: 'Screening Tests Engine', icon: Activity, count: assessmentsList.length },
           { key: 'therapies', label: 'Therapy Master', icon: Brain, count: therapiesList.length },
+          { key: 'email-approvals', label: 'Approvals & Email Config', icon: Mail, badge: pendingRegistrations.length },
+          { key: 'revenue', label: 'Revenue Sharing & Schemes', icon: CreditCard, count: revenueRules.length + schemesList.length },
           { key: 'visibility', label: 'Feature & Payment Visibility Controls', icon: Eye },
           { key: 'audit', label: 'System Audit Logs', icon: FileText }
         ].map(tab => {
@@ -2897,9 +3382,39 @@ export const AdminPortalView: React.FC = () => {
                           >
                             {pat.isEnabled ? 'Active' : 'Disabled'}
                           </span>
+                          {(() => {
+                            const patApps = schemeApprovalsList.filter(
+                              (a) =>
+                                a.approvalStatus === 'Approved' &&
+                                (a.patientEmail?.toLowerCase() === (pat.email || '').toLowerCase() ||
+                                  (a.patientUserId && a.patientUserId === pat.id))
+                            );
+                            if (patApps.length === 0) return null;
+                            return (
+                              <div className="mt-1 space-y-0.5">
+                                {patApps.map((app) => (
+                                  <span
+                                    key={app.id}
+                                    className="inline-block px-1.5 py-0.5 rounded bg-blue-50 text-[#1672B9] border border-blue-200 font-bold text-[10px]"
+                                  >
+                                    ✓ {app.schemeCode} ({app.patientSubsidyPercent ?? 100}% Free)
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="text-right px-4">
                           <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openApprovePatientForScheme(pat)}
+                              className="px-2 py-1.5 rounded-lg font-bold text-[11px] bg-blue-50 hover:bg-blue-100 text-[#1672B9] border border-blue-200 flex items-center gap-1 cursor-pointer"
+                              title="Approve patient under Govt / NGO Free Scheme"
+                            >
+                              <HeartHandshake className="h-3.5 w-3.5" />
+                              <span>Scheme</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleViewPatientDetail(pat)}
@@ -3243,6 +3758,874 @@ export const AdminPortalView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ============================================================== */}
+      {/* TAB: REGISTRATION APPROVALS & ADMIN EMAIL SMTP CONFIG */}
+      {/* ============================================================== */}
+      {activeTab === 'email-approvals' && (
+        <div className="space-y-8 animate-in fade-in">
+          {/* 1. Pending Patient Registration Approvals */}
+          <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center">
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                    Pending Patient Registration Approvals ({pendingRegistrations.length})
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Review newly registered accounts after Email OTP verification and approve or reject clinic access.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={loadAllAdminData}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer self-start"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh Queue
+              </button>
+            </div>
+
+            {pendingRegistrations.length === 0 ? (
+              <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                No patient registrations are currently waiting for verification or approval.
+              </div>
+            ) : (
+              <div className="overflow-x-auto text-xs">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10px]">
+                      <th className="py-3 px-4">Applicant</th>
+                      <th>Cohort &amp; Gender</th>
+                      <th>Email Verification</th>
+                      <th>Approval Status</th>
+                      <th>Registered On</th>
+                      <th className="text-right px-4">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pendingRegistrations.map((reg: any) => (
+                      <tr key={reg.id} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-slate-900 text-sm">{reg.displayName}</div>
+                          <div className="text-[11px] font-mono text-slate-500">{reg.email}</div>
+                          {reg.phoneNumber && (
+                            <div className="text-[10px] text-slate-400">{reg.phoneNumber}</div>
+                          )}
+                        </td>
+                        <td>
+                          <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1672B9] font-bold text-[11px]">
+                            {reg.cohort}
+                          </span>
+                          <div className="text-[10px] text-slate-400 mt-0.5">{reg.genderIdentity || "Other's"}</div>
+                        </td>
+                        <td>
+                          {reg.isEmailVerified ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                              ✓ OTP Verified
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                              Awaiting Email OTP
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[10px]">
+                            {reg.status}
+                          </span>
+                        </td>
+                        <td className="text-[11px] text-slate-500">
+                          {reg.createdAtUtc ? new Date(reg.createdAtUtc).toLocaleString() : '—'}
+                        </td>
+                        <td className="text-right px-4">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleApproveRegistration(reg)}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer shadow-xs"
+                            >
+                              Approve &amp; Activate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRejectRegistration(reg)}
+                              className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Admin Outbound Email (SMTP) & Verification Policy Configuration */}
+          <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#09234B] text-[#E5B54A] flex items-center justify-center">
+                  <Mail className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 font-['Raleway',sans-serif]">
+                    Admin Email (SMTP) Configuration &amp; Verification Policy
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Configure the Admin sender email ID and SMTP gateway that triggers OTP verification emails and approval alerts.
+                  </p>
+                </div>
+              </div>
+              <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                emailConfig.isSmtpConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}>
+                {emailConfig.isSmtpConfigured ? 'SMTP Live & Active' : 'SMTP Password Pending (Dev OTP Mode)'}
+              </span>
+            </div>
+
+            {/* Quick SMTP Presets */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-slate-600">Quick SMTP Presets:</span>
+              <button
+                type="button"
+                onClick={() => setEmailConfig((p: any) => ({ ...p, smtpHost: 'smtp.gmail.com', smtpPort: 587, enableSsl: true }))}
+                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 cursor-pointer"
+              >
+                Gmail (smtp.gmail.com:587)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailConfig((p: any) => ({ ...p, smtpHost: 'smtp.office365.com', smtpPort: 587, enableSsl: true }))}
+                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 cursor-pointer"
+              >
+                Microsoft 365 / Outlook (587)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailConfig((p: any) => ({ ...p, smtpHost: 'smtp.zoho.in', smtpPort: 587, enableSsl: true }))}
+                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 cursor-pointer"
+              >
+                Zoho Mail India (587)
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEmailConfig} className="space-y-5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Admin Sender Email ID (Triggers OTP)</label>
+                  <input
+                    type="email"
+                    required
+                    value={emailConfig.fromEmail || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, fromEmail: e.target.value })}
+                    placeholder="care@phonedetox.org"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Sender Display Name</label>
+                  <input
+                    type="text"
+                    value={emailConfig.fromName || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, fromName: e.target.value })}
+                    placeholder="PhoneDeAddict Clinic"
+                    className="w-full p-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Admin Approval Alert Email</label>
+                  <input
+                    type="email"
+                    value={emailConfig.adminNotificationEmail || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, adminNotificationEmail: e.target.value })}
+                    placeholder="admin@phonedetox.org"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="lg:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">SMTP Host</label>
+                  <input
+                    type="text"
+                    value={emailConfig.smtpHost || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, smtpHost: e.target.value })}
+                    placeholder="smtp.gmail.com"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">SMTP Port</label>
+                  <input
+                    type="number"
+                    value={emailConfig.smtpPort || 587}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, smtpPort: parseInt(e.target.value) || 587 })}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold"
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={emailConfig.enableSsl !== false}
+                      onChange={(e) => setEmailConfig({ ...emailConfig, enableSsl: e.target.checked })}
+                      className="rounded text-[#1672B9] h-4 w-4"
+                    />
+                    <span>Enable STARTTLS / SSL</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">SMTP Username (usually same as Admin Sender Email)</label>
+                  <input
+                    type="text"
+                    value={emailConfig.smtpUsername || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, smtpUsername: e.target.value })}
+                    placeholder={emailConfig.fromEmail || 'care@phonedetox.org'}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">SMTP Password / App Password</label>
+                  <input
+                    type="password"
+                    value={emailConfig.smtpPassword || ''}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, smtpPassword: e.target.value })}
+                    placeholder={emailConfig.hasPassword ? '•••••••• (Saved — enter only to replace)' : 'Enter SMTP / Gmail App Password'}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Onboarding Gate Switches */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#EAF3FC]/60 border border-[#1672B9]/20">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={emailConfig.requireEmailOtp !== false}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, requireEmailOtp: e.target.checked })}
+                    className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">Require Email OTP on Patient Registration</span>
+                    <span className="text-[11px] text-slate-600">Triggers a 6-digit OTP to the patient&apos;s email before verification completes.</span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={emailConfig.requireAdminApproval !== false}
+                    onChange={(e) => setEmailConfig({ ...emailConfig, requireAdminApproval: e.target.checked })}
+                    className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">Require Admin Approval After OTP Verification</span>
+                    <span className="text-[11px] text-slate-600">Verified patients wait in Pending Approvals until Admin approves their account.</span>
+                  </div>
+                </label>
+              </div>
+
+              {emailTestStatus && (
+                <div className={`rounded-xl p-3 font-semibold border ${
+                  emailTestStatus.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}>
+                  {emailTestStatus.msg}
+                </div>
+              )}
+
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-3 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="email"
+                    value={testEmailTarget}
+                    onChange={(e) => setTestEmailTarget(e.target.value)}
+                    placeholder="Test recipient email..."
+                    className="p-2.5 rounded-xl border border-slate-300 font-mono w-64"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendTestEmail}
+                    disabled={sendingTestEmail || !testEmailTarget.trim()}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5 text-[#1672B9]" />
+                    <span>{sendingTestEmail ? 'Sending Test...' : 'Send Test OTP Email'}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingEmailConfig}
+                  className="px-6 py-2.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingEmailConfig ? 'Saving...' : 'Save Email Config & Policy'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB: REVENUE SHARING MANAGEMENT                                */}
+      {/* ============================================================== */}
+      {activeTab === 'revenue' && (() => {
+        const activeRules = revenueRules.filter(r => r.isActive);
+        const consultPctTotal = activeRules
+          .filter(r => r.allocationType === 'Percentage' && (r.serviceScope === 'Consultation' || r.serviceScope === 'All'))
+          .reduce((s, r) => s + r.shareValue, 0);
+        const testPctTotal = activeRules
+          .filter(r => r.allocationType === 'Percentage' && (r.serviceScope === 'DiagnosticTest' || r.serviceScope === 'All'))
+          .reduce((s, r) => s + r.shareValue, 0);
+        const simSummary = calculateRevenueBreakdown(revenueRules, {
+          consultationGross: simConsultFee,
+          diagnosticTestGross: simDiagnosticFee,
+          therapyGross: simTherapyFee,
+          consultationCount: simConsultFee > 0 ? 1 : 0,
+          diagnosticTestCount: simDiagnosticFee > 0 ? 1 : 0,
+          therapyCount: simTherapyFee > 0 ? 1 : 0
+        });
+
+        return (
+          <div className="space-y-6 animate-in fade-in">
+            {/* Banner Header */}
+            <div className="rounded-3xl bg-[#09234B] border-b-4 border-[#186AAB] text-white p-6 sm:p-8 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#186AAB] px-3 py-1 text-xs font-bold text-white">
+                  <CreditCard className="w-3.5 h-3.5 text-white" /> Financial Split, Govt/NGO Schemes &amp; Settlements
+                </span>
+                <h2 className="text-xl sm:text-2xl font-black text-white">
+                  Revenue Sharing &amp; Free Scheme Subsidies
+                </h2>
+                <p className="text-xs text-white/85 leading-relaxed">
+                  Configure paid revenue splits across <strong>Doctors</strong>, <strong>Hospital</strong>, <strong>Diagnostic Centres (Tests)</strong> &amp; <strong>Platform Fees</strong>, AND define <strong>Govt / NGO Free Care Schemes</strong> with patient waiver % and sponsor reimbursement splits.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={openAddScheme}
+                  className="flex items-center gap-2 rounded-xl bg-[#186AAB] hover:bg-[#145891] text-white px-4 py-2.5 text-xs font-black shadow-md transition cursor-pointer"
+                >
+                  <HeartHandshake className="w-4 h-4" />
+                  <span>Add Govt / NGO Scheme</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddRevenueRule}
+                  className="flex items-center gap-2 rounded-xl bg-white text-[#09234B] hover:bg-blue-50 px-4 py-2.5 text-xs font-black shadow-md transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-[#186AAB]" />
+                  <span>Add Paid Share Rule</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Sub-Navigation Pills */}
+            <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setRevenueSubTab('rules')}
+                className={`px-4 py-2 rounded-xl transition cursor-pointer ${
+                  revenueSubTab === 'rules'
+                    ? 'bg-[#09234B] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Standard Paid Revenue Splits ({revenueRules.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRevenueSubTab('schemes')}
+                className={`px-4 py-2 rounded-xl transition cursor-pointer ${
+                  revenueSubTab === 'schemes'
+                    ? 'bg-[#09234B] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Govt / NGO Free Schemes &amp; Shares ({schemesList.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRevenueSubTab('approvals')}
+                className={`px-4 py-2 rounded-xl transition cursor-pointer ${
+                  revenueSubTab === 'approvals'
+                    ? 'bg-[#09234B] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Approved Scheme Patients ({schemeApprovalsList.filter(a => a.approvalStatus === 'Approved').length})
+              </button>
+            </div>
+
+            {revenueLoadError && (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 flex items-center justify-between gap-4 text-xs font-semibold text-rose-800">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{revenueLoadError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadAllAdminData}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700 cursor-pointer shrink-0"
+                >
+                  Retry Load
+                </button>
+              </div>
+            )}
+
+            {/* Split Health & Validation Summary */}
+            {revenueSubTab === 'rules' && (
+            <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Consultation Split Total (%)</div>
+                <div className="flex items-baseline justify-between">
+                  <span className={`text-2xl font-black font-mono ${consultPctTotal > 100 ? 'text-rose-600' : 'text-[#09234B]'}`}>
+                    {consultPctTotal}%
+                  </span>
+                  <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                    consultPctTotal === 100
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : consultPctTotal > 100
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-blue-50 text-[#186AAB] border border-blue-200'
+                  }`}>
+                    {consultPctTotal === 100 ? '100% Balanced' : consultPctTotal > 100 ? 'Over 100% Allocated' : `${100 - consultPctTotal}% Clinic Unallocated`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">Sum of active percentage rules for Consultation + All scopes.</p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Diagnostic Test Split Total (%)</div>
+                <div className="flex items-baseline justify-between">
+                  <span className={`text-2xl font-black font-mono ${testPctTotal > 100 ? 'text-rose-600' : 'text-[#09234B]'}`}>
+                    {testPctTotal}%
+                  </span>
+                  <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                    testPctTotal === 100
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : testPctTotal > 100
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}>
+                    {testPctTotal === 100 ? '100% Balanced' : testPctTotal > 100 ? 'Over 100% Allocated' : `${100 - testPctTotal}% Retained`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">Sum of active percentage rules for Diagnostic Tests + All scopes.</p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Sharing Partners</div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-2xl font-black font-mono text-[#09234B]">
+                    {activeRules.length} <span className="text-sm font-bold text-slate-400">/ {revenueRules.length} rules</span>
+                  </span>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                    Doctors · Hospital · Labs · Platform
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">Toggle rules Active/Inactive anytime without deleting history.</p>
+              </div>
+            </div>
+
+            {/* Rules Management Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Configured Revenue Sharing Matrix</h3>
+                  <p className="text-xs text-slate-500">Manage partner percentages, flat per-transaction payouts, and service applicability.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAddRevenueRule}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#186AAB] hover:bg-[#13548a] text-white px-3.5 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Share Rule
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50/70 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="px-5 py-3.5">Rule &amp; Notes</th>
+                      <th className="px-4 py-3.5">Stakeholder</th>
+                      <th className="px-4 py-3.5">Partner Entity</th>
+                      <th className="px-4 py-3.5">Applies To</th>
+                      <th className="px-4 py-3.5">Share Rate</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {revenueRules.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
+                          No revenue sharing rules found. Click <strong>Add Revenue Share Rule</strong> to create one.
+                        </td>
+                      </tr>
+                    ) : (
+                      revenueRules.map((rule) => {
+                        const meta = STAKEHOLDER_META[rule.stakeholderType] || STAKEHOLDER_META.Other;
+                        return (
+                          <tr key={rule.id} className={`hover:bg-slate-50/70 transition ${!rule.isActive ? 'opacity-60' : ''}`}>
+                            <td className="px-5 py-4 max-w-xs">
+                              <div className="font-bold text-slate-900">{rule.name}</div>
+                              {rule.notes && <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{rule.notes}</div>}
+                            </td>
+                            <td className="px-4 py-4">
+                              <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border ${meta.badgeClass}`}>
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="px-4 py-4 font-semibold text-slate-700">
+                              {rule.partnerName || rule.name}
+                            </td>
+                            <td className="px-4 py-4">
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                                {SCOPE_LABELS[rule.serviceScope] || rule.serviceScope}
+                              </span>
+                            </td>
+                            <td className="px-4 py-4 font-mono font-black text-sm text-[#09234B]">
+                              {rule.allocationType === 'FixedAmount'
+                                ? `₹${Number(rule.shareValue).toLocaleString('en-IN')} flat`
+                                : `${rule.shareValue}%`}
+                            </td>
+                            <td className="px-4 py-4">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleRevenueRuleActive(rule)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition border ${
+                                  rule.isActive
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                                }`}
+                                title="Click to toggle active/inactive"
+                              >
+                                <Power className="w-3 h-3" />
+                                {rule.isActive ? 'Active' : 'Inactive'}
+                              </button>
+                            </td>
+                            <td className="px-5 py-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditRevenueRule(rule)}
+                                  className="p-2 rounded-lg text-[#186AAB] bg-blue-50 hover:bg-blue-100 transition cursor-pointer"
+                                  title="Edit share rule"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRevenueRule(rule)}
+                                  className="p-2 rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 transition cursor-pointer"
+                                  title="Delete share rule"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Live Settlement Simulator */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#186AAB] flex items-center justify-center">
+                    <Calculator className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Live Revenue Distribution Simulator</h3>
+                    <p className="text-xs text-slate-500">Test how active rules distribute a real consultation, diagnostic test &amp; therapy invoice.</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+                    Consultation (₹):
+                    <input
+                      type="number"
+                      min={0}
+                      value={simConsultFee}
+                      onChange={e => setSimConsultFee(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold text-slate-900"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+                    Diagnostic Tests (₹):
+                    <input
+                      type="number"
+                      min={0}
+                      value={simDiagnosticFee}
+                      onChange={e => setSimDiagnosticFee(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold text-slate-900"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+                    Therapy (₹):
+                    <input
+                      type="number"
+                      min={0}
+                      value={simTherapyFee}
+                      onChange={e => setSimTherapyFee(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold text-slate-900"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#1672B9] bg-slate-50/70 p-4">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Doctors Payout</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-1">₹{simSummary.byStakeholder.Doctor.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 bg-slate-50/70 p-4">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Hospital / Clinic</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-1">₹{simSummary.byStakeholder.Hospital.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-amber-500 bg-slate-50/70 p-4">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Diagnostic Centres</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-1">₹{simSummary.byStakeholder.DiagnosticCentre.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#09234B] bg-slate-50/70 p-4">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Platform Fee</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-1">₹{simSummary.byStakeholder.PlatformFee.toLocaleString('en-IN')}</div>
+                </div>
+                <div className={`rounded-xl border p-4 ${simSummary.netClinicRetained < 0 ? 'border-rose-300 bg-rose-50' : 'border-emerald-200 bg-emerald-50/60'}`}>
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Gross: ₹{simSummary.grossTotal.toLocaleString('en-IN')}</div>
+                  <div className={`text-sm font-black font-mono mt-1 ${simSummary.netClinicRetained < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
+                    {simSummary.netClinicRetained >= 0
+                      ? `Unallocated: ₹${simSummary.netClinicRetained.toLocaleString('en-IN')}`
+                      : `Over-split: -₹${Math.abs(simSummary.netClinicRetained).toLocaleString('en-IN')}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+            </div>
+            )}
+
+            {/* SUB-TAB 2: GOVT & NGO FREE SCHEMES + SHARING PERCENTAGES */}
+            {revenueSubTab === 'schemes' && (
+              <div className="space-y-6">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">Govt, NGO &amp; Welfare Free Care Schemes</h3>
+                      <p className="text-xs text-slate-500">Define patient subsidy (e.g., 100% Free), sponsor payment %, and how reimbursed funds split across Doctors, Hospital, Diagnostic Centres &amp; Platform Fee.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openAddScheme}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#186AAB] hover:bg-[#13548a] text-white px-4 py-2 text-xs font-bold shadow-xs transition cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Govt / NGO Scheme
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-5">
+                    {schemesList.map((scheme) => {
+                      const catMeta = SCHEME_CATEGORY_META[scheme.category] || SCHEME_CATEGORY_META.GovtScheme;
+                      const shareSum = Math.round((scheme.doctorSharePercent + scheme.hospitalSharePercent + scheme.diagnosticCentreSharePercent + scheme.platformFeePercent) * 100) / 100;
+                      const preview = calculateSchemeCoverage(scheme, 1500);
+                      return (
+                        <div key={scheme.id} className={`rounded-2xl border p-5 space-y-4 transition ${scheme.isActive ? 'border-slate-200 bg-white shadow-xs' : 'border-slate-200 bg-slate-50 opacity-70'}`}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${catMeta.badgeClass}`}>
+                                  {catMeta.label}
+                                </span>
+                                <span className="font-mono text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                                  {scheme.schemeCode}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black">
+                                  {scheme.patientSubsidyPercent}% Patient Waiver
+                                </span>
+                              </div>
+                              <h4 className="font-black text-slate-900 text-sm">{scheme.name}</h4>
+                              <p className="text-[11px] text-slate-500 font-medium">Sponsor: {scheme.sponsorOrganization}</p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSchemeActive(scheme)}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${scheme.isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-200 text-slate-600 border-slate-300'}`}
+                              >
+                                {scheme.isActive ? 'Active' : 'Paused'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditScheme(scheme)}
+                                className="p-1.5 rounded-lg bg-blue-50 text-[#186AAB] hover:bg-blue-100 cursor-pointer"
+                                title="Edit scheme & percentages"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteScheme(scheme)}
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                title="Delete scheme"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Reimbursement & Stakeholder Share Breakdown */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                              <div className="text-[10px] font-bold text-slate-500">Doctor Share</div>
+                              <div className="text-sm font-black font-mono text-[#1672B9]">{scheme.doctorSharePercent}%</div>
+                              <div className="text-[10px] text-slate-400">₹{preview.doctorPayout} / ₹1.5k</div>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                              <div className="text-[10px] font-bold text-slate-500">Hospital</div>
+                              <div className="text-sm font-black font-mono text-indigo-700">{scheme.hospitalSharePercent}%</div>
+                              <div className="text-[10px] text-slate-400">₹{preview.hospitalPayout} / ₹1.5k</div>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                              <div className="text-[10px] font-bold text-slate-500">Diagnostic</div>
+                              <div className="text-sm font-black font-mono text-amber-700">{scheme.diagnosticCentreSharePercent}%</div>
+                              <div className="text-[10px] text-slate-400">₹{preview.diagnosticCentrePayout} / ₹1.5k</div>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                              <div className="text-[10px] font-bold text-slate-500">Platform Fee</div>
+                              <div className="text-sm font-black font-mono text-[#09234B]">{scheme.platformFeePercent}%</div>
+                              <div className="text-[10px] text-slate-400">₹{preview.platformFeePayout} / ₹1.5k</div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
+                            <div>
+                              Sponsor Pays: <strong className="text-[#09234B]">{scheme.sponsorPaymentPercent}%</strong>
+                              {scheme.maxCoverageCapInr > 0 && <span> (Cap ₹{scheme.maxCoverageCapInr.toLocaleString('en-IN')})</span>}
+                              {' · '}Split Total: <strong className={shareSum === 100 ? 'text-emerald-700' : 'text-amber-700'}>{shareSum}%</strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openApprovePatientForScheme(undefined, scheme.id)}
+                              className="inline-flex items-center gap-1 font-bold text-[#186AAB] hover:underline cursor-pointer"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" /> Enroll Patient ({scheme.approvedPatientsCount ?? 0})
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 3: APPROVED PATIENT SCHEME BENEFICIARIES */}
+            {revenueSubTab === 'approvals' && (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Scheme-Approved Patients &amp; Beneficiaries</h3>
+                    <p className="text-xs text-slate-500">Approved patients automatically unlock their Scheme discount / ₹0 Free booking at consultation checkout.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openApprovePatientForScheme()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#186AAB] hover:bg-[#13548a] text-white px-4 py-2 text-xs font-bold shadow-xs transition cursor-pointer shrink-0"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" /> Approve Patient Under Scheme
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50/70 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <th className="px-5 py-3">Patient</th>
+                        <th className="px-4 py-3">Approved Scheme</th>
+                        <th className="px-4 py-3">Beneficiary / Card ID</th>
+                        <th className="px-4 py-3">Waiver</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {schemeApprovalsList.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                            No patients enrolled under any Govt or NGO scheme yet. Click <strong>Approve Patient Under Scheme</strong> to grant free or subsidized access.
+                          </td>
+                        </tr>
+                      ) : (
+                        schemeApprovalsList.map((app) => (
+                          <tr key={app.id} className="hover:bg-slate-50/70">
+                            <td className="px-5 py-3.5">
+                              <div className="font-bold text-slate-900">{app.patientName}</div>
+                              <div className="text-[11px] text-slate-500">{app.patientEmail}</div>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <div className="font-bold text-[#09234B]">{app.schemeName}</div>
+                              <div className="text-[10px] font-mono text-slate-500">{app.schemeCode}</div>
+                            </td>
+                            <td className="px-4 py-3.5 font-mono font-bold text-slate-700">{app.beneficiaryIdNumber}</td>
+                            <td className="px-4 py-3.5 font-bold text-emerald-700">{app.patientSubsidyPercent ?? 100}% Off</td>
+                            <td className="px-4 py-3.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleApprovalStatus(app)}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                  app.approvalStatus === 'Approved'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                {app.approvalStatus}
+                              </button>
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteApproval(app)}
+                                className="p-2 rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 cursor-pointer"
+                                title="Remove approval"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* TAB: FEATURE & PAYMENT VISIBILITY CONTROLS (NGO TIE-UPS)       */}
@@ -4594,6 +5977,530 @@ export const AdminPortalView: React.FC = () => {
                     {savingTherapy ? 'Saving...' : 'Save Therapy Module'}
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: ADD / EDIT REVENUE SHARING RULE */}
+      {/* ============================================================== */}
+      {isRevenueModalOpen && editingRevenueRule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingRevenueRule.id ? 'Edit Revenue Share Rule' : 'Add Revenue Share Rule'}
+                </h3>
+                <p className="text-xs text-slate-500">Define payout share for Doctors, Hospital, Diagnostic Centres, or Platform Fee.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRevenueModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {revenueSaveError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {revenueSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveRevenueRule} className="space-y-4 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Rule Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Apollo Diagnostic Lab Share"
+                  value={editingRevenueRule.name || ''}
+                  onChange={e => setEditingRevenueRule({ ...editingRevenueRule, name: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold focus:border-[#186AAB] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Stakeholder Category *</label>
+                  <select
+                    value={editingRevenueRule.stakeholderType || 'Doctor'}
+                    onChange={e => setEditingRevenueRule({ ...editingRevenueRule, stakeholderType: e.target.value as RevenueStakeholderType })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold bg-white focus:border-[#186AAB] outline-none"
+                  >
+                    <option value="Doctor">Doctor / Clinician</option>
+                    <option value="Hospital">Hospital / Clinic</option>
+                    <option value="DiagnosticCentre">Diagnostic Centre (Tests)</option>
+                    <option value="PlatformFee">Platform Fee</option>
+                    <option value="Other">Other / Referral Partner</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Applies To (Service Scope) *</label>
+                  <select
+                    value={editingRevenueRule.serviceScope || 'Consultation'}
+                    onChange={e => setEditingRevenueRule({ ...editingRevenueRule, serviceScope: e.target.value as RevenueServiceScope })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold bg-white focus:border-[#186AAB] outline-none"
+                  >
+                    <option value="Consultation">Consultations Only</option>
+                    <option value="DiagnosticTest">Diagnostic Tests Only</option>
+                    <option value="Therapy">Therapy / CBT Only</option>
+                    <option value="All">All Clinical Revenues</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Beneficiary / Partner Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g., Partner Psychometric & Lab Centres"
+                  value={editingRevenueRule.partnerName || ''}
+                  onChange={e => setEditingRevenueRule({ ...editingRevenueRule, partnerName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold focus:border-[#186AAB] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Allocation Type *</label>
+                  <select
+                    value={editingRevenueRule.allocationType || 'Percentage'}
+                    onChange={e => setEditingRevenueRule({ ...editingRevenueRule, allocationType: e.target.value as RevenueAllocationType })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold bg-white focus:border-[#186AAB] outline-none"
+                  >
+                    <option value="Percentage">Percentage (%)</option>
+                    <option value="FixedAmount">Fixed Amount (₹ INR)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {editingRevenueRule.allocationType === 'FixedAmount' ? 'Flat Share Amount (₹ INR) *' : 'Share Percentage (%) *'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={editingRevenueRule.allocationType === 'Percentage' ? 100 : undefined}
+                    required
+                    value={editingRevenueRule.shareValue ?? 0}
+                    onChange={e => setEditingRevenueRule({ ...editingRevenueRule, shareValue: parseFloat(e.target.value) || 0 })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-mono font-bold focus:border-[#186AAB] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Notes / Settlement Policy</label>
+                <textarea
+                  rows={2}
+                  placeholder="Optional settlement terms, GST exclusion note, or payout schedule..."
+                  value={editingRevenueRule.notes || ''}
+                  onChange={e => setEditingRevenueRule({ ...editingRevenueRule, notes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs focus:border-[#186AAB] outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingRevenueRule.isActive !== false}
+                    onChange={e => setEditingRevenueRule({ ...editingRevenueRule, isActive: e.target.checked })}
+                    className="rounded text-[#186AAB] h-4 w-4"
+                  />
+                  <span className="font-semibold text-slate-700">Rule Active in Live Settlement Ledger</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsRevenueModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingRevenueRule}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingRevenueRule ? 'Saving...' : 'Save Share Rule'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: ADD / EDIT GOVT OR NGO FREE CARE SCHEME */}
+      {/* ============================================================== */}
+      {isSchemeModalOpen && editingScheme && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingScheme.id ? `Edit Scheme: ${editingScheme.schemeCode}` : 'Add Govt / NGO Care Scheme'}
+                </h3>
+                <p className="text-xs text-slate-500">Define patient subsidy %, sponsor payment rate %, and sharing percentages across stakeholders.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSchemeModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {schemeSaveError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {schemeSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveScheme} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Scheme Code *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., GOVT-TELEMANAS-100"
+                    value={editingScheme.schemeCode || ''}
+                    onChange={e => setEditingScheme({ ...editingScheme, schemeCode: e.target.value.toUpperCase() })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#186AAB] outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-700 block mb-1">Scheme Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., State Govt Mental Health 100% Free Scheme"
+                    value={editingScheme.name || ''}
+                    onChange={e => setEditingScheme({ ...editingScheme, name: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-[#186AAB] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Scheme Category *</label>
+                  <select
+                    value={editingScheme.category || 'GovtScheme'}
+                    onChange={e => setEditingScheme({ ...editingScheme, category: e.target.value as SponsorSchemeCategory })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold bg-white focus:border-[#186AAB] outline-none"
+                  >
+                    <option value="GovtScheme">Govt Scheme</option>
+                    <option value="NGOScheme">NGO Scheme</option>
+                    <option value="CorporateCSR">Corporate CSR</option>
+                    <option value="InsuranceGrant">Insurance Grant</option>
+                    <option value="ClinicCharity">Clinic Charity</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Sponsoring Authority / Organization</label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Ministry of Health / Partner NGO Trust"
+                    value={editingScheme.sponsorOrganization || ''}
+                    onChange={e => setEditingScheme({ ...editingScheme, sponsorOrganization: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-[#186AAB] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-blue-50/50 border border-blue-200 rounded-2xl p-3.5">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Patient Free / Waiver (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={editingScheme.patientSubsidyPercent ?? 100}
+                    onChange={e => setEditingScheme({ ...editingScheme, patientSubsidyPercent: parseFloat(e.target.value) || 0 })}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold text-emerald-700"
+                  />
+                  <span className="text-[10px] text-slate-500">100% = Free for patient</span>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Sponsor Payment Rate (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={editingScheme.sponsorPaymentPercent ?? 100}
+                    onChange={e => setEditingScheme({ ...editingScheme, sponsorPaymentPercent: parseFloat(e.target.value) || 0 })}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold text-[#09234B]"
+                  />
+                  <span className="text-[10px] text-slate-500">% paid by Govt / NGO</span>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Max Coverage Cap (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editingScheme.maxCoverageCapInr ?? 0}
+                    onChange={e => setEditingScheme({ ...editingScheme, maxCoverageCapInr: parseFloat(e.target.value) || 0 })}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold text-slate-800"
+                  />
+                  <span className="text-[10px] text-slate-500">0 = No upper tariff cap</span>
+                </div>
+              </div>
+
+              <div className="space-y-2 border border-slate-200 rounded-2xl p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-slate-800">Sponsor Settlement Revenue Sharing (%)</span>
+                  <span className="font-mono font-bold text-[11px] text-[#186AAB]">
+                    Total: {((editingScheme.doctorSharePercent || 0) + (editingScheme.hospitalSharePercent || 0) + (editingScheme.diagnosticCentreSharePercent || 0) + (editingScheme.platformFeePercent || 0)).toFixed(1)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Doctors (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingScheme.doctorSharePercent ?? 60}
+                      onChange={e => setEditingScheme({ ...editingScheme, doctorSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Hospital (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingScheme.hospitalSharePercent ?? 20}
+                      onChange={e => setEditingScheme({ ...editingScheme, hospitalSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Diagnostic Lab (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingScheme.diagnosticCentreSharePercent ?? 10}
+                      onChange={e => setEditingScheme({ ...editingScheme, diagnosticCentreSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Platform Fee (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingScheme.platformFeePercent ?? 10}
+                      onChange={e => setEditingScheme({ ...editingScheme, platformFeePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Scheme Eligibility &amp; Settlement Notes</label>
+                <textarea
+                  rows={2}
+                  value={editingScheme.notes || ''}
+                  onChange={e => setEditingScheme({ ...editingScheme, notes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  placeholder="Describe BPL/ABHA/NGO eligibility criteria and billing cycle..."
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingScheme.isActive !== false}
+                    onChange={e => setEditingScheme({ ...editingScheme, isActive: e.target.checked })}
+                    className="rounded text-[#186AAB] h-4 w-4"
+                  />
+                  <span className="font-semibold text-slate-700">Scheme Active</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSchemeModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingScheme}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingScheme ? 'Saving...' : 'Save Care Scheme'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: APPROVE PATIENT UNDER GOVT / NGO SCHEME */}
+      {/* ============================================================== */}
+      {isApprovalModalOpen && editingApproval && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Approve Patient Under Care Scheme</h3>
+                <p className="text-xs text-slate-500">Enrolled patients automatically unlock Free / Subsidized checkout under the selected scheme.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsApprovalModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {approvalSaveError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {approvalSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSavePatientApproval} className="space-y-4 text-xs">
+              {patientsList.length > 0 && (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Quick Select Registered Patient</label>
+                  <select
+                    value={editingApproval.patientEmail || ''}
+                    onChange={e => {
+                      const pat = patientsList.find((p: any) => p.email === e.target.value);
+                      if (pat) {
+                        setEditingApproval({
+                          ...editingApproval,
+                          patientUserId: pat.id,
+                          patientEmail: pat.email,
+                          patientName: pat.displayName
+                        });
+                      }
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
+                  >
+                    <option value="">-- Choose a registered patient or type below --</option>
+                    {patientsList.map((p: any) => (
+                      <option key={p.id} value={p.email}>
+                        {p.displayName} ({p.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Patient Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingApproval.patientName || ''}
+                    onChange={e => setEditingApproval({ ...editingApproval, patientName: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Patient Login Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editingApproval.patientEmail || ''}
+                    onChange={e => setEditingApproval({ ...editingApproval, patientEmail: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Care Scheme (Govt / NGO) *</label>
+                <select
+                  required
+                  value={editingApproval.schemeId || ''}
+                  onChange={e => setEditingApproval({ ...editingApproval, schemeId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-white"
+                >
+                  {schemesList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      [{s.schemeCode}] {s.name} — {s.patientSubsidyPercent}% Free
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Beneficiary / Ration / ABHA ID</label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if blank"
+                    value={editingApproval.beneficiaryIdNumber || ''}
+                    onChange={e => setEditingApproval({ ...editingApproval, beneficiaryIdNumber: e.target.value.toUpperCase() })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Approval Status</label>
+                  <select
+                    value={editingApproval.approvalStatus || 'Approved'}
+                    onChange={e => setEditingApproval({ ...editingApproval, approvalStatus: e.target.value as any })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-white"
+                  >
+                    <option value="Approved">Approved (Free/Subsidized Active)</option>
+                    <option value="Pending">Pending Verification</option>
+                    <option value="Revoked">Revoked</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <button
+                  type="button"
+                  onClick={() => setIsApprovalModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingApproval}
+                  className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>{savingApproval ? 'Saving...' : 'Save Scheme Approval'}</span>
+                </button>
               </div>
             </form>
           </div>

@@ -209,14 +209,24 @@ export const api = {
       body: JSON.stringify({ email, password })
     }),
   registerAdult: (req: any) =>
-    request<UserSession>('/auth/register-adult', {
+    request<any>('/auth/register-adult', {
       method: 'POST',
       body: JSON.stringify(req)
     }),
   registerParent: (req: any) =>
-    request<UserSession>('/auth/register-parent', {
+    request<any>('/auth/register-parent', {
       method: 'POST',
       body: JSON.stringify(req)
+    }),
+  verifyRegistrationOtp: (email: string, otpCode: string) =>
+    request<any>('/auth/verify-registration-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email, otpCode })
+    }),
+  resendRegistrationOtp: (email: string) =>
+    request<any>('/auth/resend-registration-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email })
     }),
   getCurrentUser: () => request<any>('/auth/me'),
   updateMyProfile: (data: {
@@ -496,6 +506,74 @@ export const api = {
     }),
   deleteTherapyAdmin: (id: string) =>
     request<any>(`/admin/therapies/${id}`, { method: 'DELETE' }),
+
+  // Master Data: Email SMTP Config & Patient Registration Approvals
+  getEmailSettingsAdmin: () => request<any>('/admin/email-settings'),
+  updateEmailSettingsAdmin: (data: any) =>
+    request<any>('/admin/email-settings', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  testEmailSettingsAdmin: (testRecipientEmail: string, overrideSettings?: any) =>
+    request<any>('/admin/email-settings/test', {
+      method: 'POST',
+      body: JSON.stringify({ testRecipientEmail, overrideSettings })
+    }),
+  getPendingRegistrationsAdmin: () => request<any[]>('/admin/registrations/pending'),
+  approveRegistrationAdmin: (id: string) =>
+    request<any>(`/admin/registrations/${id}/approve`, { method: 'PUT' }),
+  rejectRegistrationAdmin: (id: string, reason?: string) =>
+    request<any>(`/admin/registrations/${id}/reject`, {
+      method: 'PUT',
+      body: JSON.stringify({ reason })
+    }),
+
+  // Revenue Sharing Management (Doctors / Hospital / Diagnostic Centres / Platform Fee)
+  getRevenueShares: () => request<any[]>('/billing/revenue-shares'),
+  getAllRevenueSharesAdmin: () => request<any[]>('/admin/revenue-shares'),
+  createRevenueShareAdmin: (data: any) =>
+    request<any>('/admin/revenue-shares', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateRevenueShareAdmin: (id: string, data: any) =>
+    request<any>(`/admin/revenue-shares/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteRevenueShareAdmin: (id: string) =>
+    request<any>(`/admin/revenue-shares/${id}`, { method: 'DELETE' }),
+
+  // Govt & NGO Free/Subsidized Schemes & Patient Approvals
+  getActiveSchemes: () => request<any[]>('/billing/schemes'),
+  getMyApprovedSchemes: (patientEmail?: string) =>
+    request<any[]>(`/billing/my-approved-schemes${patientEmail ? `?patientEmail=${encodeURIComponent(patientEmail)}` : ''}`),
+  getAllSchemesAdmin: () => request<any[]>('/admin/schemes'),
+  createSchemeAdmin: (data: any) =>
+    request<any>('/admin/schemes', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateSchemeAdmin: (id: string, data: any) =>
+    request<any>(`/admin/schemes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteSchemeAdmin: (id: string) =>
+    request<any>(`/admin/schemes/${id}`, { method: 'DELETE' }),
+  getAllSchemeApprovalsAdmin: () => request<any[]>('/admin/scheme-approvals'),
+  upsertPatientSchemeApprovalAdmin: (data: any) =>
+    request<any>('/admin/scheme-approvals', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updatePatientSchemeApprovalAdmin: (id: string, data: any) =>
+    request<any>(`/admin/scheme-approvals/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deletePatientSchemeApprovalAdmin: (id: string) =>
+    request<any>(`/admin/scheme-approvals/${id}`, { method: 'DELETE' }),
 
   // Content Management System (CMS)
   getCmsContent: () => request<any>('/cms/content'),

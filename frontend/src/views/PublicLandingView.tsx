@@ -140,7 +140,7 @@ export const PublicLandingView: React.FC<Props> = ({
         onMouseLeave={() => setIsPaused(false)}
         className="relative bg-[#09234B] text-white min-h-[500px] lg:min-h-[560px] flex items-center overflow-hidden border-b border-slate-200"
       >
-        {/* Background Image with High-Trust Medical Gradient Overlay */}
+        {/* Background Image with Clean Directional Scrim */}
         {heroSlides.map((slide, index) => (
           <div
             key={slide.id}
@@ -151,24 +151,15 @@ export const PublicLandingView: React.FC<Props> = ({
           />
         ))}
 
-        {/* Navy Clinical Vignette: high legibility without muddy gradients */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/70" />
-        
-        {/* Subtle hospital-grade geometric grid pattern */}
-        <div 
-          className="absolute inset-0 opacity-[0.04] pointer-events-none"
-          style={{
-            backgroundImage: `radial-gradient(#ffffff 1px, transparent 1px)`,
-            backgroundSize: '24px 24px'
-          }}
-        />
+        {/* Directional Navy Scrim: crisp left text contrast while keeping imagery bright and clear */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/95 via-[#09234B]/75 to-[#09234B]/25" />
 
         {/* Content Container */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 w-full">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-20 lg:pt-16 lg:pb-24 w-full">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             
             {/* Left 7 Cols: Clinical Message */}
-            <div className="lg:col-span-8 space-y-5">
+            <div className="lg:col-span-7 space-y-5">
               
               {/* Trust Accreditation Line */}
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/90">
@@ -219,28 +210,29 @@ export const PublicLandingView: React.FC<Props> = ({
 
             </div>
 
-            {/* Right 4 Cols: Clinical Stat Card */}
-            <div className="hidden lg:block lg:col-span-4">
-              <div className="rounded-3xl bg-white/10 p-6 border border-white/20 backdrop-blur-md space-y-4 shadow-xl">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-                    Verified Clinical Outcomes
-                  </span>
-                  <Activity className="w-4 h-4 text-cyan-400" />
+            {/* Right 5 Cols: Unobstructed Crystal-Clear Hero Photo Showcase + Clinical Outcome Badge */}
+            <div className="lg:col-span-5">
+              <div className="relative rounded-3xl overflow-hidden border-2 border-white/25 shadow-2xl bg-[#09234B]">
+                <div className="aspect-[4/3] w-full overflow-hidden">
+                  <img
+                    src={activeSlide.bgImage}
+                    alt={activeSlide.title}
+                    className="w-full h-full object-cover object-center transition-all duration-700"
+                  />
                 </div>
-
-                <div className="space-y-1">
-                  <div className="text-4xl font-black text-white font-mono">
-                    {activeSlide.statBadge.value}
+                <div className="bg-[#09234B]/95 px-5 py-4 border-t border-white/15 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="text-2xl sm:text-3xl font-black text-white font-mono shrink-0">
+                      {activeSlide.statBadge.value}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-white/90 leading-snug">
+                      {activeSlide.statBadge.label}
+                    </p>
                   </div>
-                  <p className="text-xs text-white/90 leading-snug">
-                    {activeSlide.statBadge.label}
-                  </p>
-                </div>
-
-                <div className="pt-2 text-[11px] text-white/70 border-t border-white/10 flex items-center justify-between">
-                  <span>Based on 365+ Patient Intakes</span>
-                  <span className="font-bold text-white">Tele-MANAS Aligned</span>
+                  <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#E5B54A] shrink-0">
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>Tele-MANAS Aligned</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -249,7 +241,7 @@ export const PublicLandingView: React.FC<Props> = ({
         </div>
 
         {/* Carousel Slide Indicators */}
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-full border border-white/10 backdrop-blur-md">
+        <div className="absolute bottom-10 sm:bottom-11 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-full border border-white/10 backdrop-blur-md">
           {heroSlides.map((_, idx) => (
             <button
               key={idx}

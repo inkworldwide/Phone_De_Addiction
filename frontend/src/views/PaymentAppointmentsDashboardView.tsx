@@ -41,8 +41,10 @@ import {
   MedicalInvoice,
   UserSession,
   MedicalPrescription,
-  ClinicalDischargeSummary
+  ClinicalDischargeSummary,
+  RevenueShareRule
 } from '../types';
+import { calculateRevenueBreakdown, STAKEHOLDER_META, SCOPE_LABELS } from '../api/revenueUtils';
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
@@ -518,6 +520,7 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
   const [workflowConsultations, setWorkflowConsultations] = useState(() => getAllConsultations());
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget | null>(null);
   const [ownPractitionerId, setOwnPractitionerId] = useState<string | undefined>(undefined);
+  const [revenueRules, setRevenueRules] = useState<RevenueShareRule[]>([]);
 
   // User Role Resolution
   const isAdmin =
@@ -536,6 +539,16 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin && !isDoctor) return;
+    api
+      .getRevenueShares()
+      .then((rules) => {
+        if (Array.isArray(rules)) setRevenueRules(rules);
+      })
+      .catch(() => {});
+  }, [isAdmin, isDoctor]);
 
   useEffect(() => {
     if (!isDoctor) {
@@ -751,16 +764,78 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     .filter(r => r.status === 'Cancelled & Refunded')
     .reduce((sum, r) => sum + (r.refundAmount || r.amount), 0);
 
+  const paidScopedRecords = scopedRecords.filter(r => r.status === 'Completed' || r.status === 'In Progress');
+  const paidConsultGross = paidScopedRecords.reduce(
+    (sum, r) => sum + (Number(r.invoice?.consultationFee) || r.amount),
+    0
+  );
+  const paidDiagnosticGross = paidScopedRecords.reduce(
+    (sum, r) => sum + (Number(r.invoice?.digitalAssessmentFee) || 0),
+    0
+  );
+  const revenueBreakdown = calculateRevenueBreakdown(revenueRules, {
+    consultationGross: paidConsultGross,
+    diagnosticTestGross: paidDiagnosticGross,
+    therapyGross: 0,
+    consultationCount: paidScopedRecords.length,
+    diagnosticTestCount: paidScopedRecords.filter(r => (Number(r.invoice?.digitalAssessmentFee) || 0) > 0).length,
+    therapyCount: 0
+  });
+
+  // Scheme-Sponsored Reimbursements Breakdown (Govt / NGO free or subsidized consultations)
+  const schemeReimbursementBreakdown = (() => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const schemeRecs = paidScopedRecords.filter(
+      r => r.paymentMethod === 'Govt / NGO Scheme' || r.paymentMethod === 'NGO Sponsored (Free)' || Boolean(r.invoice?.schemeId)
+    );
+    let totalSponsorCovered = 0;
+    let doctorPayout = 0;
+    let hospitalPayout = 0;
+    let diagnosticCentrePayout = 0;
+    let platformFeePayout = 0;
+
+    for (const r of schemeRecs) {
+      const covered = Number(r.invoice?.sponsorCoveredAmount) || 0;
+      if (covered <= 0) continue;
+      totalSponsorCovered += covered;
+      const rates = r.invoice?.schemeShareRates || {
+        doctorSharePercent: 60,
+        hospitalSharePercent: 20,
+        diagnosticCentreSharePercent: 10,
+        platformFeePercent: 10
+      };
+      doctorPayout += (covered * rates.doctorSharePercent) / 100;
+      hospitalPayout += (covered * rates.hospitalSharePercent) / 100;
+      diagnosticCentrePayout += (covered * rates.diagnosticCentreSharePercent) / 100;
+      platformFeePayout += (covered * rates.platformFeePercent) / 100;
+    }
+
+    return {
+      count: schemeRecs.length,
+      totalSponsorCovered: round2(totalSponsorCovered),
+      doctorPayout: round2(doctorPayout),
+      hospitalPayout: round2(hospitalPayout),
+      diagnosticCentrePayout: round2(diagnosticCentrePayout),
+      platformFeePayout: round2(platformFeePayout)
+    };
+  })();
+
+  const combinedDoctorsPayout = Math.round((revenueBreakdown.byStakeholder.Doctor + schemeReimbursementBreakdown.doctorPayout) * 100) / 100;
+  const combinedHospitalPayout = Math.round((revenueBreakdown.byStakeholder.Hospital + schemeReimbursementBreakdown.hospitalPayout) * 100) / 100;
+  const combinedDiagnosticPayout = Math.round((revenueBreakdown.byStakeholder.DiagnosticCentre + schemeReimbursementBreakdown.diagnosticCentrePayout) * 100) / 100;
+  const combinedPlatformPayout = Math.round((revenueBreakdown.byStakeholder.PlatformFee + schemeReimbursementBreakdown.platformFeePayout) * 100) / 100;
+  const combinedTotalAllocated = Math.round((combinedDoctorsPayout + combinedHospitalPayout + combinedDiagnosticPayout + combinedPlatformPayout) * 100) / 100;
+
   return (
     <div className="w-full">
       
       {/* 100% Full-Width Healthcare Banner with Relative Image */}
       <div className="relative w-full bg-[#09234B] text-white overflow-hidden py-10 lg:py-14 border-b border-slate-200">
         <div 
-          className="absolute inset-0 bg-cover bg-center opacity-25"
+          className="absolute inset-0 bg-cover bg-center opacity-55"
           style={{ backgroundImage: `url('/images/hero/hero-doctor-consultation.jpg')`, backgroundPosition: 'center 35%' }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/92 via-[#09234B]/70 to-[#09234B]/20" />
         
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
@@ -908,6 +983,153 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
 
       </div>
 
+      {/* Live Revenue Sharing & Partner Settlement Breakdown (Admin & Doctor Scoped) */}
+      {(isAdmin || isDoctor) && revenueRules.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#186AAB]">
+                {isAdmin ? 'Clinic Revenue Sharing Policy (Live Ledger)' : 'Practitioner Consultation Settlement'}
+              </span>
+              <h3 className="text-base font-black text-[#09234B]">
+                {isAdmin
+                  ? 'Doctors, Hospital, Diagnostic Centres & Platform Fee Split'
+                  : 'My Consultation Fee Revenue Share'}
+              </h3>
+            </div>
+            <div className="text-xs font-semibold text-slate-500">
+              Active Rules: <strong className="text-[#09234B]">{revenueBreakdown.lineItems.length}</strong> · Patient Paid: <strong className="font-mono text-[#09234B]">₹{revenueBreakdown.grossTotal.toLocaleString('en-IN')}</strong>
+              {schemeReimbursementBreakdown.totalSponsorCovered > 0 && (
+                <> · Govt / NGO Sponsor Pool: <strong className="font-mono text-emerald-700">₹{schemeReimbursementBreakdown.totalSponsorCovered.toLocaleString('en-IN')}</strong></>
+              )}
+            </div>
+          </div>
+
+          {isAdmin ? (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#1672B9] bg-slate-50/70 p-3.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Doctors Share</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-0.5">
+                    ₹{combinedDoctorsPayout.toLocaleString('en-IN')}
+                  </div>
+                  {schemeReimbursementBreakdown.doctorPayout > 0 && (
+                    <div className="text-[10px] text-emerald-700 font-semibold">Incl. ₹{schemeReimbursementBreakdown.doctorPayout.toLocaleString('en-IN')} Scheme</div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 bg-slate-50/70 p-3.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Hospital / Clinic</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-0.5">
+                    ₹{combinedHospitalPayout.toLocaleString('en-IN')}
+                  </div>
+                  {schemeReimbursementBreakdown.hospitalPayout > 0 && (
+                    <div className="text-[10px] text-emerald-700 font-semibold">Incl. ₹{schemeReimbursementBreakdown.hospitalPayout.toLocaleString('en-IN')} Scheme</div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-amber-500 bg-slate-50/70 p-3.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Diagnostic Centres (Tests)</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-0.5">
+                    ₹{combinedDiagnosticPayout.toLocaleString('en-IN')}
+                  </div>
+                  {schemeReimbursementBreakdown.diagnosticCentrePayout > 0 && (
+                    <div className="text-[10px] text-emerald-700 font-semibold">Incl. ₹{schemeReimbursementBreakdown.diagnosticCentrePayout.toLocaleString('en-IN')} Scheme</div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#09234B] bg-slate-50/70 p-3.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Platform Fee</div>
+                  <div className="text-lg font-black font-mono text-[#09234B] mt-0.5">
+                    ₹{combinedPlatformPayout.toLocaleString('en-IN')}
+                  </div>
+                  {schemeReimbursementBreakdown.platformFeePayout > 0 && (
+                    <div className="text-[10px] text-emerald-700 font-semibold">Incl. ₹{schemeReimbursementBreakdown.platformFeePayout.toLocaleString('en-IN')} Scheme</div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Total Allocated</div>
+                  <div className="text-lg font-black font-mono text-emerald-900 mt-0.5">
+                    ₹{combinedTotalAllocated.toLocaleString('en-IN')}
+                  </div>
+                  {schemeReimbursementBreakdown.totalSponsorCovered > 0 && (
+                    <div className="text-[10px] text-emerald-800 font-semibold">{schemeReimbursementBreakdown.count} scheme visit(s)</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="px-4 py-2.5">Rule / Partner</th>
+                      <th className="px-4 py-2.5">Stakeholder</th>
+                      <th className="px-4 py-2.5">Scope</th>
+                      <th className="px-4 py-2.5">Rate</th>
+                      <th className="px-4 py-2.5">Eligible Revenue</th>
+                      <th className="px-4 py-2.5 text-right">Calculated Settlement</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {revenueBreakdown.lineItems.map(({ rule, applicableBase, calculatedPayout }) => {
+                      const meta = STAKEHOLDER_META[rule.stakeholderType] || STAKEHOLDER_META.Other;
+                      return (
+                        <tr key={rule.id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-2.5">
+                            <div className="font-bold text-slate-900">{rule.name}</div>
+                            <div className="text-[11px] text-slate-500">{rule.partnerName}</div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeClass}`}>
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600 font-medium">
+                            {SCOPE_LABELS[rule.serviceScope] || rule.serviceScope}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-[#09234B]">
+                            {rule.allocationType === 'FixedAmount' ? `₹${rule.shareValue} flat` : `${rule.shareValue}%`}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-600">
+                            ₹{applicableBase.toLocaleString('en-IN')}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono font-black text-[#186AAB]">
+                            ₹{calculatedPayout.toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="text-[10px] font-bold uppercase text-slate-500">My Consultation Fee Pool</div>
+                <div className="text-lg font-black font-mono text-[#09234B] mt-1">
+                  ₹{revenueBreakdown.consultationGross.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#1672B9] bg-blue-50/40 p-4">
+                <div className="text-[10px] font-bold uppercase text-[#1672B9]">My Net Doctor Payout</div>
+                <div className="text-lg font-black font-mono text-[#09234B] mt-1">
+                  ₹{combinedDoctorsPayout.toLocaleString('en-IN')}
+                </div>
+                {schemeReimbursementBreakdown.doctorPayout > 0 && (
+                  <div className="text-[10px] font-semibold text-emerald-700 mt-0.5">
+                    Incl. ₹{schemeReimbursementBreakdown.doctorPayout.toLocaleString('en-IN')} from Govt/NGO Scheme
+                  </div>
+                )}
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Diagnostic / Hospital / Platform Split</div>
+                <div className="text-xs font-semibold text-slate-600 mt-1.5">
+                  Clinic + Labs + Platform deductions governed by Admin revenue rules.
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         
@@ -958,7 +1180,7 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
             <Filter className="w-3.5 h-3.5" /> Method:
           </span>
-          {(['All', 'UPI', 'Card', 'NetBanking', 'Cash', 'NGO Sponsored (Free)'] as const).map(m => (
+          {(['All', 'UPI', 'Card', 'NetBanking', 'Cash', 'Govt / NGO Scheme', 'NGO Sponsored (Free)'] as const).map(m => (
             <button
               key={m}
               onClick={() => setMethodFilter(m as any)}
@@ -972,6 +1194,8 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                 ? 'Net Banking' 
                 : m === 'All' 
                 ? 'All Channels' 
+                : m === 'Govt / NGO Scheme'
+                ? 'Approved Scheme'
                 : m === 'NGO Sponsored (Free)' 
                 ? 'NGO Free Service' 
                 : m}
@@ -1079,12 +1303,21 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                       {/* Amount & Method */}
                       <td className="py-4 px-3">
                         <div className="font-black text-sm font-mono">
-                          {rec.paymentMethod === 'NGO Sponsored (Free)' ? (
+                          {rec.paymentMethod === 'Govt / NGO Scheme' ? (
+                            <span className="text-emerald-700 font-black">
+                              {rec.amount === 0 ? '₹0 (Scheme Free)' : `₹${rec.amount.toLocaleString('en-IN')} Co-pay`}
+                            </span>
+                          ) : rec.paymentMethod === 'NGO Sponsored (Free)' ? (
                             <span className="text-emerald-700 font-black">₹0 (100% Free)</span>
                           ) : (
                             <span className="text-[#186AAB]">₹{rec.amount.toLocaleString('en-IN')}</span>
                           )}
                         </div>
+                        {rec.invoice?.schemeCode && Number(rec.invoice?.sponsorCoveredAmount) > 0 && (
+                          <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                            Sponsor Pays: ₹{Number(rec.invoice.sponsorCoveredAmount).toLocaleString('en-IN')} ({rec.invoice.schemeCode})
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
                             rec.paymentMethod === 'UPI' 
@@ -1093,6 +1326,8 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                               ? 'bg-blue-50 text-blue-700 border border-blue-200' 
                               : rec.paymentMethod === 'NetBanking' 
                               ? 'bg-cyan-50 text-cyan-700 border border-cyan-200' 
+                              : rec.paymentMethod === 'Govt / NGO Scheme'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold'
                               : rec.paymentMethod === 'NGO Sponsored (Free)'
                               ? 'bg-[#EAF3FC] text-[#1672B9] border border-[#1672B9]/30 font-bold'
                               : 'bg-slate-100 text-slate-700 border border-slate-200'
@@ -1101,8 +1336,14 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                             {rec.paymentMethod === 'Card' && <CreditCard className="w-3 h-3" />}
                             {rec.paymentMethod === 'NetBanking' && <Building2 className="w-3 h-3" />}
                             {rec.paymentMethod === 'Cash' && <Banknote className="w-3 h-3" />}
-                            {rec.paymentMethod === 'NGO Sponsored (Free)' && <HeartHandshake className="w-3 h-3 text-[#1672B9]" />}
-                            <span>{rec.paymentMethod === 'NGO Sponsored (Free)' ? 'NGO Care Fund' : rec.paymentMethod}</span>
+                            {(rec.paymentMethod === 'NGO Sponsored (Free)' || rec.paymentMethod === 'Govt / NGO Scheme') && <HeartHandshake className="w-3 h-3 text-emerald-700" />}
+                            <span>
+                              {rec.paymentMethod === 'Govt / NGO Scheme'
+                                ? (rec.invoice?.schemeCode || 'Care Scheme')
+                                : rec.paymentMethod === 'NGO Sponsored (Free)'
+                                ? 'NGO Care Fund'
+                                : rec.paymentMethod}
+                            </span>
                           </span>
                         </div>
                       </td>

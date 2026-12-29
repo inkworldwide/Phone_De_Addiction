@@ -17,8 +17,9 @@ import {
   RefreshCw,
   HeartHandshake
 } from 'lucide-react';
-import { MedicalInvoice, PaymentMethodType, PlatformVisibilitySettings } from '../types';
-import { getStoredPlatformVisibility } from '../api/client';
+import { ApprovedPatientSchemeOption, MedicalInvoice, PaymentMethodType, PlatformVisibilitySettings } from '../types';
+import { api, getStoredSession, getStoredPlatformVisibility } from '../api/client';
+import { calculateSchemeCoverage, SCHEME_CATEGORY_META } from '../api/revenueUtils';
 
 interface Props {
   isOpen: boolean;
@@ -49,8 +50,16 @@ export const PaymentGatewayModal: React.FC<Props> = ({
 }) => {
   const visibility = visibilitySettings || getStoredPlatformVisibility();
 
+  // Approved Govt / NGO Care Schemes for the logged-in patient
+  const [approvedSchemes, setApprovedSchemes] = useState<ApprovedPatientSchemeOption[]>([]);
+  const [selectedApprovalId, setSelectedApprovalId] = useState<string>('');
+  const [schemesLoading, setSchemesLoading] = useState(false);
+
   // Compute available visible methods
   const availableMethods = [
+    ...(approvedSchemes.length > 0
+      ? [{ id: 'Govt / NGO Scheme' as PaymentMethodType, label: 'Approved Scheme', icon: ShieldCheck, isFree: true }]
+      : []),
     ...(visibility.showUpiPayment ? [{ id: 'UPI' as PaymentMethodType, label: 'UPI / QR', icon: QrCode }] : []),
     ...(visibility.showCardPayment ? [{ id: 'Card' as PaymentMethodType, label: 'Debit / Credit', icon: CreditCard }] : []),
     ...(visibility.showNetBankingPayment ? [{ id: 'NetBanking' as PaymentMethodType, label: 'Net Banking', icon: Building2 }] : []),
@@ -86,13 +95,47 @@ export const PaymentGatewayModal: React.FC<Props> = ({
   // Cash State
   const [cashVoucherCode] = useState(`CSH-${Math.floor(100000 + Math.random() * 900000)}`);
 
-  // Financial Calculations
+  const selectedApprovedOption = approvedSchemes.find(s => s.approvalId === selectedApprovalId) || approvedSchemes[0];
+  const isApprovedScheme = method === 'Govt / NGO Scheme' && Boolean(selectedApprovedOption);
   const isNgoFree = method === 'NGO Sponsored (Free)';
-  const effectivePayable = isNgoFree ? 0 : consultationFee;
-  const subTotal = effectivePayable / 1.18;
-  const taxAmount = effectivePayable - subTotal;
-  const cgst = taxAmount / 2;
-  const sgst = taxAmount / 2;
+  const schemeCoverage = selectedApprovedOption
+    ? calculateSchemeCoverage(selectedApprovedOption.scheme, consultationFee)
+    : null;
+
+  // Financial Calculations
+  const effectivePayable = isApprovedScheme && schemeCoverage
+    ? schemeCoverage.patientPayableAmount
+    : isNgoFree
+    ? 0
+    : consultationFee;
+  const subTotal = Math.round((effectivePayable / 1.18) * 100) / 100;
+  const taxAmount = Math.round((effectivePayable - subTotal) * 100) / 100;
+  const cgst = Math.round((taxAmount / 2) * 100) / 100;
+  const sgst = Math.round((taxAmount / 2) * 100) / 100;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const sess = getStoredSession();
+    if (!sess?.token) {
+      setApprovedSchemes([]);
+      return;
+    }
+    setSchemesLoading(true);
+    api
+      .getMyApprovedSchemes(patientEmail || sess.email)
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setApprovedSchemes(list);
+          setSelectedApprovalId(list[0].approvalId);
+          setMethod('Govt / NGO Scheme');
+        } else {
+          setApprovedSchemes([]);
+          setSelectedApprovalId('');
+        }
+      })
+      .catch(() => setApprovedSchemes([]))
+      .finally(() => setSchemesLoading(false));
+  }, [isOpen, patientEmail]);
 
   useEffect(() => {
     if (patientName) {
@@ -131,11 +174,19 @@ export const PaymentGatewayModal: React.FC<Props> = ({
 
   const executePayment = async () => {
     setProcessing(true);
-    setProcessingStep(isNgoFree ? 'Verifying NGO Beneficiary Care Grant...' : 'Connecting to Secure Payment Gateway...');
+    setProcessingStep(
+      isApprovedScheme
+        ? `Verifying ${selectedApprovedOption!.scheme.schemeCode} Beneficiary Authorization...`
+        : isNgoFree
+        ? 'Verifying NGO Beneficiary Care Grant...'
+        : 'Connecting to Secure Payment Gateway...'
+    );
 
     await new Promise(r => setTimeout(r, 600));
     setProcessingStep(
-      isNgoFree
+      isApprovedScheme
+        ? `Applying ${selectedApprovedOption!.scheme.patientSubsidyPercent}% Care Scheme Subsidy & Settlement Shares...`
+        : isNgoFree
         ? 'Authorizing 100% Care Subsidy with NGO Trust...'
         : method === 'UPI' 
         ? 'Authorizing UPI mandate with NPCI...' 
@@ -153,7 +204,9 @@ export const PaymentGatewayModal: React.FC<Props> = ({
 
     // Generate Invoice Record
     const randomInvNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const randomTxnId = isNgoFree
+    const randomTxnId = isApprovedScheme
+      ? `SCH-${selectedApprovedOption!.scheme.schemeCode}-${Math.floor(10000 + Math.random() * 90000)}`
+      : isNgoFree
       ? `GRANT-NGO-${Math.floor(100000 + Math.random() * 900000)}`
       : method === 'Cash' 
       ? `CASH-REC-${Math.floor(100000 + Math.random() * 900000)}` 
@@ -179,8 +232,33 @@ export const PaymentGatewayModal: React.FC<Props> = ({
       totalAmount: effectivePayable,
       paymentMethod: method,
       transactionReference: randomTxnId,
-      cashCounterSlip: method === 'Cash' ? cashVoucherCode : isNgoFree ? ngoVoucher : undefined,
-      status: 'PAID'
+      cashCounterSlip:
+        method === 'Cash'
+          ? cashVoucherCode
+          : isApprovedScheme
+          ? selectedApprovedOption!.beneficiaryIdNumber
+          : isNgoFree
+          ? ngoVoucher
+          : undefined,
+      status: 'PAID',
+      ...(isApprovedScheme && selectedApprovedOption && schemeCoverage
+        ? {
+            schemeId: selectedApprovedOption.scheme.id,
+            schemeCode: selectedApprovedOption.scheme.schemeCode,
+            schemeName: selectedApprovedOption.scheme.name,
+            schemeCategory: selectedApprovedOption.scheme.category,
+            beneficiaryIdNumber: selectedApprovedOption.beneficiaryIdNumber,
+            patientSubsidyPercent: selectedApprovedOption.scheme.patientSubsidyPercent,
+            sponsorPaymentPercent: selectedApprovedOption.scheme.sponsorPaymentPercent,
+            sponsorCoveredAmount: schemeCoverage.sponsorCoveredAmount,
+            schemeShareRates: {
+              doctorSharePercent: selectedApprovedOption.scheme.doctorSharePercent,
+              hospitalSharePercent: selectedApprovedOption.scheme.hospitalSharePercent,
+              diagnosticCentreSharePercent: selectedApprovedOption.scheme.diagnosticCentreSharePercent,
+              platformFeePercent: selectedApprovedOption.scheme.platformFeePercent
+            }
+          }
+        : {})
     };
 
     setProcessing(false);
@@ -219,7 +297,14 @@ export const PaymentGatewayModal: React.FC<Props> = ({
           </div>
           <div className="text-right">
             <span className="text-[10px] uppercase font-bold text-slate-500 block">Total Payable</span>
-            {isNgoFree ? (
+            {isApprovedScheme && schemeCoverage ? (
+              <div className="flex items-center gap-1.5">
+                <span className="line-through text-slate-400 font-bold text-xs">₹{consultationFee.toLocaleString('en-IN')}</span>
+                <span className="font-black text-lg text-emerald-700">
+                  ₹{effectivePayable.toLocaleString('en-IN')} ({selectedApprovedOption!.scheme.patientSubsidyPercent === 100 ? '100% Free' : `${selectedApprovedOption!.scheme.patientSubsidyPercent}% Off`})
+                </span>
+              </div>
+            ) : isNgoFree ? (
               <div className="flex items-center gap-1.5">
                 <span className="line-through text-slate-400 font-bold text-xs">₹{consultationFee.toLocaleString('en-IN')}</span>
                 <span className="font-black text-lg text-emerald-700">₹0 (100% Free)</span>
@@ -245,11 +330,11 @@ export const PaymentGatewayModal: React.FC<Props> = ({
                     : 'border-transparent hover:bg-slate-100 text-slate-600'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? (tab.id === 'NGO Sponsored (Free)' ? 'text-emerald-600' : 'text-[#186AAB]') : 'text-slate-500'}`} />
+                <Icon className={`w-4 h-4 ${active ? (tab.id === 'NGO Sponsored (Free)' || tab.id === 'Govt / NGO Scheme' ? 'text-emerald-600' : 'text-[#186AAB]') : 'text-slate-500'}`} />
                 <span>{tab.label}</span>
                 {tab.isFree && (
                   <span className="ml-1 text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
-                    Free
+                    {tab.id === 'Govt / NGO Scheme' ? 'Verified' : 'Free'}
                   </span>
                 )}
               </button>
@@ -259,6 +344,75 @@ export const PaymentGatewayModal: React.FC<Props> = ({
 
         {/* Dynamic Payment Tab Content */}
         <div className="p-6 space-y-6">
+
+          {/* 0. Admin-Approved Govt / NGO Scheme */}
+          {method === 'Govt / NGO Scheme' && selectedApprovedOption && schemeCoverage && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="bg-emerald-50/60 border-2 border-emerald-200 rounded-2xl p-5 text-slate-900 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200 pb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-white border border-emerald-200 flex items-center justify-center text-emerald-700 shadow-xs">
+                      <ShieldCheck className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                        {SCHEME_CATEGORY_META[selectedApprovedOption.scheme.category]?.label || 'Approved Care Scheme'} &bull; Verified Beneficiary
+                      </span>
+                      <h4 className="font-black text-sm text-slate-900 mt-0.5">
+                        {selectedApprovedOption.scheme.name}
+                      </h4>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1 bg-emerald-600 text-white font-black text-xs rounded-full shadow-xs text-center">
+                    {selectedApprovedOption.scheme.patientSubsidyPercent}% Patient Subsidy
+                  </span>
+                </div>
+
+                {approvedSchemes.length > 1 && (
+                  <div className="text-xs">
+                    <label className="font-bold text-slate-700 block mb-1">Select Approved Scheme</label>
+                    <select
+                      value={selectedApprovedOption.approvalId}
+                      onChange={e => setSelectedApprovalId(e.target.value)}
+                      className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 font-bold text-slate-800"
+                    >
+                      {approvedSchemes.map((opt) => (
+                        <option key={opt.approvalId} value={opt.approvalId}>
+                          [{opt.scheme.schemeCode}] {opt.scheme.name} ({opt.scheme.patientSubsidyPercent}% Off)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="bg-white/95 border border-emerald-200 rounded-xl p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between items-center text-slate-700">
+                    <span className="font-semibold">Standard Consultation Fee:</span>
+                    <span className="font-mono line-through text-slate-400">₹{consultationFee.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-emerald-700 font-bold">
+                    <span>Approved Scheme Waiver ({selectedApprovedOption.scheme.patientSubsidyPercent}%):</span>
+                    <span className="font-mono">-₹{schemeCoverage.patientSubsidyAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-[#1672B9] font-semibold">
+                    <span>Sponsor Reimburses ({selectedApprovedOption.scheme.sponsorOrganization}):</span>
+                    <span className="font-mono">₹{schemeCoverage.sponsorCoveredAmount.toLocaleString('en-IN')} ({selectedApprovedOption.scheme.sponsorPaymentPercent}%)</span>
+                  </div>
+                  <div className="border-t border-emerald-200 pt-2 flex justify-between items-center text-sm font-black text-slate-900">
+                    <span>Patient Payable Amount:</span>
+                    <span className="text-emerald-700 font-mono text-base font-black">
+                      ₹{effectivePayable.toLocaleString('en-IN')} {effectivePayable === 0 ? '(FREE)' : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <span>Beneficiary ID: <strong className="font-mono text-slate-900">{selectedApprovedOption.beneficiaryIdNumber}</strong></span>
+                  <span>Sponsor Settlement Split: Dr {selectedApprovedOption.scheme.doctorSharePercent}% · Hosp {selectedApprovedOption.scheme.hospitalSharePercent}% · Diag {selectedApprovedOption.scheme.diagnosticCentreSharePercent}% · Platform {selectedApprovedOption.scheme.platformFeePercent}%</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 1. UPI Payment Mode */}
           {method === 'UPI' && (
@@ -640,7 +794,7 @@ export const PaymentGatewayModal: React.FC<Props> = ({
               onClick={executePayment}
               disabled={processing}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer disabled:opacity-50 ${
-                isNgoFree 
+                isApprovedScheme || isNgoFree 
                   ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-100' 
                   : 'bg-[#186AAB] hover:bg-[#14578c] shadow-blue-100'
               }`}
@@ -653,7 +807,11 @@ export const PaymentGatewayModal: React.FC<Props> = ({
               ) : (
                 <>
                   <span>
-                    {isNgoFree
+                    {isApprovedScheme
+                      ? effectivePayable === 0
+                        ? `Confirm 100% Free (${selectedApprovedOption!.scheme.schemeCode})`
+                        : `Pay ₹${effectivePayable.toLocaleString('en-IN')} (${selectedApprovedOption!.scheme.schemeCode})`
+                      : isNgoFree
                       ? 'Confirm 100% Free NGO Consultation'
                       : method === 'Cash' 
                       ? 'Confirm Slot & Generate Cash Token' 

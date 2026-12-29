@@ -7,6 +7,7 @@ using PhoneDeAddiction.Application.DTOs;
 using PhoneDeAddiction.Domain.Entities;
 using PhoneDeAddiction.Domain.Enums;
 using PhoneDeAddiction.Infrastructure.Persistence;
+using PhoneDeAddiction.WebAPI.Services;
 
 namespace PhoneDeAddiction.WebAPI.Controllers;
 
@@ -190,6 +191,49 @@ public class BillingController : ControllerBase
             receipt.PdfUrl,
             IssuedDate = receipt.CreatedAtUtc
         }));
+    }
+
+    [Authorize]
+    [HttpGet("revenue-shares")]
+    public ActionResult<ApiResponse<object>> GetActiveRevenueShares()
+    {
+        var rules = RevenueSharingStore.GetActive();
+        return Ok(ApiResponse<object>.Ok(rules));
+    }
+
+    [Authorize]
+    [HttpGet("schemes")]
+    public ActionResult<ApiResponse<object>> GetActiveSchemes()
+    {
+        var schemes = SponsorSchemeStore.GetActiveSchemes();
+        return Ok(ApiResponse<object>.Ok(schemes));
+    }
+
+    [Authorize]
+    [HttpGet("my-approved-schemes")]
+    public async Task<ActionResult<ApiResponse<object>>> GetMyApprovedSchemes([FromQuery] string? patientEmail = null)
+    {
+        var userId = GetUserId();
+        var claimEmail = User.FindFirstValue(ClaimTypes.Email);
+        var isPrivilegedStaff = User.IsInRole("SuperAdmin") || User.IsInRole("SuperAdministrator") ||
+                                User.IsInRole("Psychologist") || User.IsInRole("Psychiatrist") ||
+                                User.IsInRole("BehavioralCoach");
+
+        if (isPrivilegedStaff && !string.IsNullOrWhiteSpace(patientEmail))
+        {
+            var matchedUser = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == patientEmail.Trim().ToLower());
+            var staffLookup = SponsorSchemeStore.GetApprovedSchemesForPatient(matchedUser?.Id ?? Guid.Empty, patientEmail);
+            return Ok(ApiResponse<object>.Ok(staffLookup));
+        }
+
+        if (string.IsNullOrWhiteSpace(claimEmail) && userId != Guid.Empty)
+        {
+            var dbUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            claimEmail = dbUser?.Email;
+        }
+
+        var approved = SponsorSchemeStore.GetApprovedSchemesForPatient(userId, claimEmail);
+        return Ok(ApiResponse<object>.Ok(approved));
     }
 
     private Guid GetUserId()

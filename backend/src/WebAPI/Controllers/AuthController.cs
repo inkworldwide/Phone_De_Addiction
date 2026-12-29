@@ -9,6 +9,7 @@ using PhoneDeAddiction.Application.Interfaces;
 using PhoneDeAddiction.Domain.Entities;
 using PhoneDeAddiction.Domain.Enums;
 using PhoneDeAddiction.Infrastructure.Persistence;
+using PhoneDeAddiction.WebAPI.Services;
 
 namespace PhoneDeAddiction.WebAPI.Controllers;
 
@@ -26,10 +27,14 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register-adult")]
-    public async Task<ActionResult<ApiResponse<AuthResponse>>> RegisterAdult([FromBody] RegisterAdultRequest req)
+    public async Task<ActionResult<ApiResponse<object>>> RegisterAdult([FromBody] RegisterAdultRequest req)
     {
-        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == req.Email.ToLower()))
-            return BadRequest(ApiResponse<AuthResponse>.Fail("An account with this email already exists."));
+        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == req.Email.ToLower().Trim()))
+            return BadRequest(ApiResponse<object>.Fail("An account with this email already exists."));
+
+        var settings = EmailOtpService.GetSettings();
+        var requireOtp = settings.RequireEmailOtp;
+        var requireApproval = settings.RequireAdminApproval;
 
         var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "AdultPatient")
                    ?? new Role { Name = "AdultPatient", Description = "Adult Patient" };
@@ -38,9 +43,10 @@ public class AuthController : ControllerBase
         {
             Email = req.Email.ToLower().Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
+            SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}",
             Cohort = UserCohort.Adult,
-            Status = AccountStatus.Active,
-            IsEmailVerified = true,
+            Status = (requireOtp || requireApproval) ? AccountStatus.PendingVerification : AccountStatus.Active,
+            IsEmailVerified = !requireOtp,
             Profile = new UserProfile
             {
                 FirstName = req.FirstName,
@@ -63,24 +69,70 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         var roles = new List<string> { "AdultPatient" };
-        var token = _jwt.GenerateToken(user, roles);
 
-        return Ok(ApiResponse<AuthResponse>.Ok(new AuthResponse(
-            token,
-            Guid.NewGuid().ToString("N"),
-            user.Id,
+        if (requireOtp)
+        {
+            var dispatch = await EmailOtpService.SendRegistrationOtpAsync(user.Email, user.Profile.DisplayName);
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                RequiresOtpVerification = true,
+                RequiresAdminApproval = requireApproval,
+                PendingAdminApproval = false,
+                UserId = user.Id,
+                user.Email,
+                DisplayName = user.Profile.DisplayName,
+                Cohort = user.Cohort.ToString(),
+                Roles = roles,
+                dispatch.SentViaSmtp,
+                dispatch.FromEmail,
+                dispatch.SmtpError,
+                dispatch.DevOtpPreview
+            }, dispatch.SentViaSmtp
+                ? $"Verification OTP sent to {user.Email} from {dispatch.FromEmail}."
+                : "Account created. Please enter your 6-digit email verification OTP."));
+        }
+
+        if (requireApproval)
+        {
+            await EmailOtpService.SendAdminApprovalNotificationAsync(user.Email, user.Profile.DisplayName, user.Cohort.ToString());
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                RequiresOtpVerification = false,
+                RequiresAdminApproval = true,
+                PendingAdminApproval = true,
+                UserId = user.Id,
+                user.Email,
+                DisplayName = user.Profile.DisplayName,
+                Cohort = user.Cohort.ToString(),
+                Roles = roles
+            }, "Registration submitted and awaiting clinic administrator approval."));
+        }
+
+        var token = _jwt.GenerateToken(user, roles);
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            RequiresOtpVerification = false,
+            RequiresAdminApproval = false,
+            PendingAdminApproval = false,
+            Token = token,
+            RefreshToken = Guid.NewGuid().ToString("N"),
+            UserId = user.Id,
             user.Email,
-            user.Profile.DisplayName,
-            user.Cohort.ToString(),
-            roles
-        ), "Registration successful. Welcome to your recovery journey."));
+            DisplayName = user.Profile.DisplayName,
+            Cohort = user.Cohort.ToString(),
+            Roles = roles
+        }, "Registration successful. Welcome to your recovery journey."));
     }
 
     [HttpPost("register-parent")]
-    public async Task<ActionResult<ApiResponse<AuthResponse>>> RegisterParent([FromBody] RegisterParentRequest req)
+    public async Task<ActionResult<ApiResponse<object>>> RegisterParent([FromBody] RegisterParentRequest req)
     {
-        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == req.Email.ToLower()))
-            return BadRequest(ApiResponse<AuthResponse>.Fail("An account with this email already exists."));
+        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == req.Email.ToLower().Trim()))
+            return BadRequest(ApiResponse<object>.Fail("An account with this email already exists."));
+
+        var settings = EmailOtpService.GetSettings();
+        var requireOtp = settings.RequireEmailOtp;
+        var requireApproval = settings.RequireAdminApproval;
 
         var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "ParentGuardian")
                    ?? new Role { Name = "ParentGuardian", Description = "Parent or Guardian" };
@@ -90,9 +142,10 @@ public class AuthController : ControllerBase
             Email = req.Email.ToLower().Trim(),
             PhoneNumber = req.PhoneNumber,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
+            SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}",
             Cohort = UserCohort.Parent,
-            Status = AccountStatus.Active,
-            IsEmailVerified = true,
+            Status = (requireOtp || requireApproval) ? AccountStatus.PendingVerification : AccountStatus.Active,
+            IsEmailVerified = !requireOtp,
             Profile = new UserProfile
             {
                 FirstName = req.FirstName,
@@ -111,17 +164,150 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         var roles = new List<string> { "ParentGuardian" };
-        var token = _jwt.GenerateToken(user, roles);
 
-        return Ok(ApiResponse<AuthResponse>.Ok(new AuthResponse(
-            token,
-            Guid.NewGuid().ToString("N"),
-            user.Id,
+        if (requireOtp)
+        {
+            var dispatch = await EmailOtpService.SendRegistrationOtpAsync(user.Email, user.Profile.DisplayName);
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                RequiresOtpVerification = true,
+                RequiresAdminApproval = requireApproval,
+                PendingAdminApproval = false,
+                UserId = user.Id,
+                user.Email,
+                DisplayName = user.Profile.DisplayName,
+                Cohort = user.Cohort.ToString(),
+                Roles = roles,
+                dispatch.SentViaSmtp,
+                dispatch.FromEmail,
+                dispatch.SmtpError,
+                dispatch.DevOtpPreview
+            }, dispatch.SentViaSmtp
+                ? $"Verification OTP sent to {user.Email} from {dispatch.FromEmail}."
+                : "Parent account created. Please enter your 6-digit email verification OTP."));
+        }
+
+        if (requireApproval)
+        {
+            await EmailOtpService.SendAdminApprovalNotificationAsync(user.Email, user.Profile.DisplayName, user.Cohort.ToString());
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                RequiresOtpVerification = false,
+                RequiresAdminApproval = true,
+                PendingAdminApproval = true,
+                UserId = user.Id,
+                user.Email,
+                DisplayName = user.Profile.DisplayName,
+                Cohort = user.Cohort.ToString(),
+                Roles = roles
+            }, "Parent registration submitted and awaiting clinic administrator approval."));
+        }
+
+        var token = _jwt.GenerateToken(user, roles);
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            RequiresOtpVerification = false,
+            RequiresAdminApproval = false,
+            PendingAdminApproval = false,
+            Token = token,
+            RefreshToken = Guid.NewGuid().ToString("N"),
+            UserId = user.Id,
             user.Email,
-            user.Profile.DisplayName,
-            user.Cohort.ToString(),
-            roles
-        ), "Parent account registered successfully."));
+            DisplayName = user.Profile.DisplayName,
+            Cohort = user.Cohort.ToString(),
+            Roles = roles
+        }, "Parent account registered successfully."));
+    }
+
+    [HttpPost("verify-registration-otp")]
+    public async Task<ActionResult<ApiResponse<object>>> VerifyRegistrationOtp([FromBody] VerifyOtpRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.OtpCode))
+            return BadRequest(ApiResponse<object>.Fail("Email and 6-digit OTP code are required."));
+
+        var user = await _db.Users
+            .Include(u => u.Profile)
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == req.Email.ToLower().Trim() && !u.IsDeleted);
+
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("Registered account not found for this email."));
+
+        var (valid, err) = EmailOtpService.VerifyOtp(user.Email, req.OtpCode);
+        if (!valid)
+            return BadRequest(ApiResponse<object>.Fail(err));
+
+        user.IsEmailVerified = true;
+        var settings = EmailOtpService.GetSettings();
+        var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
+        var displayName = user.Profile?.DisplayName ?? user.Email;
+
+        if (settings.RequireAdminApproval && user.Status != AccountStatus.Active)
+        {
+            user.Status = AccountStatus.PendingVerification;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+
+            await EmailOtpService.SendAdminApprovalNotificationAsync(user.Email, displayName, user.Cohort.ToString());
+
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                Verified = true,
+                PendingAdminApproval = true,
+                UserId = user.Id,
+                user.Email,
+                DisplayName = displayName,
+                Cohort = user.Cohort.ToString(),
+                Roles = roles
+            }, "Email verified successfully! Your registration has been forwarded to Clinic Administration for approval."));
+        }
+
+        user.Status = AccountStatus.Active;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var token = _jwt.GenerateToken(user, roles);
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            Verified = true,
+            PendingAdminApproval = false,
+            Token = token,
+            RefreshToken = Guid.NewGuid().ToString("N"),
+            UserId = user.Id,
+            user.Email,
+            DisplayName = displayName,
+            Cohort = user.Cohort.ToString(),
+            Roles = roles
+        }, "Email verified and account activated! Welcome to PhoneDeAddict Clinic."));
+    }
+
+    [HttpPost("resend-registration-otp")]
+    public async Task<ActionResult<ApiResponse<object>>> ResendRegistrationOtp([FromBody] ResendOtpRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Email))
+            return BadRequest(ApiResponse<object>.Fail("Email address is required."));
+
+        var user = await _db.Users.Include(u => u.Profile)
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == req.Email.ToLower().Trim() && !u.IsDeleted);
+
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("Account not found for this email."));
+
+        if (user.IsEmailVerified)
+            return BadRequest(ApiResponse<object>.Fail("Email is already verified."));
+
+        var dispatch = await EmailOtpService.SendRegistrationOtpAsync(user.Email, user.Profile?.DisplayName ?? user.Email);
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Email,
+            dispatch.SentViaSmtp,
+            dispatch.FromEmail,
+            dispatch.SmtpError,
+            dispatch.DevOtpPreview
+        }, dispatch.SentViaSmtp
+            ? $"A fresh verification OTP was sent to {user.Email} from {dispatch.FromEmail}."
+            : "A fresh verification OTP was generated."));
     }
 
     [HttpPost("login")]
@@ -151,6 +337,12 @@ public class AuthController : ControllerBase
 
         if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
+
+        if (!user.IsEmailVerified)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("EMAIL_NOT_VERIFIED: Your email address has not been verified yet. Please enter your 6-digit OTP code.", "Email verification required."));
+
+        if (user.Status == AccountStatus.PendingVerification)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("PENDING_ADMIN_APPROVAL: Your email is verified and your account is awaiting clinic administrator approval.", "Pending admin approval."));
 
         var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
         var token = _jwt.GenerateToken(user, roles);
@@ -184,6 +376,12 @@ public class AuthController : ControllerBase
 
         if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
+
+        if (!user.IsEmailVerified)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("EMAIL_NOT_VERIFIED: Your email address has not been verified yet. Please enter your 6-digit OTP code.", "Email verification required."));
+
+        if (user.Status == AccountStatus.PendingVerification)
+            return Unauthorized(ApiResponse<AuthResponse>.Fail("PENDING_ADMIN_APPROVAL: Your email is verified and your account is awaiting clinic administrator approval.", "Pending admin approval."));
 
         var roles = user.UserRoles.Select(r => r.Role?.Name ?? "User").ToList();
         var token = _jwt.GenerateToken(user, roles);
@@ -360,4 +558,8 @@ public record UpdateMyProfileRequest(
 public record ChangeMyPasswordRequest(
     string CurrentPassword,
     string NewPassword
+);
+
+public record ResendOtpRequest(
+    string Email
 );

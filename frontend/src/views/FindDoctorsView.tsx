@@ -23,6 +23,7 @@ import {
 import { UserSession, ComputedSlotItem } from '../types';
 import { api, saveSession } from '../api/client';
 import { getBookedSlotsForDoctorDate } from '../api/clinicalWorkflowStore';
+import { EmailOtpVerificationCard, RegistrationOtpState } from '../components/EmailOtpVerificationCard';
 
 const getTodayIso = () => {
   const now = new Date();
@@ -394,6 +395,7 @@ export const FindDoctorsView: React.FC<Props> = ({
   const [regPhone, setRegPhone] = useState('');
   const [regCohort, setRegCohort] = useState<'Adult' | 'Parent' | 'Youth'>('Adult');
   const [isRegistering, setIsRegistering] = useState(false);
+  const [modalOtpState, setModalOtpState] = useState<RegistrationOtpState | null>(null);
 
   const specialtyOptions = [
     'All',
@@ -443,7 +445,30 @@ export const FindDoctorsView: React.FC<Props> = ({
     setPendingSlot(formattedBookingSlot);
     setPendingDate(dateIso);
     setPendingSlotLabel(slotLabel);
+    setModalOtpState(null);
+    setLoginError(null);
     setAuthModalOpen(true);
+  };
+
+  const completePendingBookingWithSession = (newSession: UserSession) => {
+    saveSession(newSession);
+    onAuthSuccess(newSession);
+    setModalOtpState(null);
+    setAuthModalOpen(false);
+
+    if (pendingDoctor) {
+      onBookConsultation({
+        doctorId: pendingDoctor.id,
+        doctorUserId: pendingDoctor.practitionerUserId,
+        doctorName: pendingDoctor.name,
+        doctorSpecialty: pendingDoctor.specialty,
+        doctorLicense: pendingDoctor.licenseNumber,
+        consultationFee: pendingDoctor.consultationFee,
+        selectedSlot: pendingSlot,
+        appointmentDate: pendingDate,
+        appointmentSlotLabel: pendingSlotLabel
+      });
+    }
   };
 
   const handleCustomSignIn = async (e: React.FormEvent) => {
@@ -456,25 +481,31 @@ export const FindDoctorsView: React.FC<Props> = ({
     setLoginError(null);
     try {
       const newSession = await api.login(loginEmail, loginPassword);
-      saveSession(newSession);
-      onAuthSuccess(newSession);
-      setAuthModalOpen(false);
-
-      if (pendingDoctor) {
-        onBookConsultation({
-          doctorId: pendingDoctor.id,
-          doctorUserId: pendingDoctor.practitionerUserId,
-          doctorName: pendingDoctor.name,
-          doctorSpecialty: pendingDoctor.specialty,
-          doctorLicense: pendingDoctor.licenseNumber,
-          consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot,
-          appointmentDate: pendingDate,
-          appointmentSlotLabel: pendingSlotLabel
-        });
-      }
+      completePendingBookingWithSession(newSession);
     } catch (err: any) {
-      setLoginError(err.message || 'Invalid email or password. Please verify your credentials or create an account.');
+      const msg = err.message || '';
+      if (msg.startsWith('EMAIL_NOT_VERIFIED')) {
+        try {
+          const resend = await api.resendRegistrationOtp(loginEmail);
+          setModalOtpState({
+            email: loginEmail,
+            fromEmail: resend.fromEmail,
+            sentViaSmtp: resend.sentViaSmtp,
+            smtpError: resend.smtpError,
+            devOtpPreview: resend.devOtpPreview
+          });
+          return;
+        } catch {
+          setLoginError('Email verification OTP required.');
+        }
+      } else if (msg.startsWith('PENDING_ADMIN_APPROVAL')) {
+        setModalOtpState({
+          email: loginEmail,
+          pendingAdminApproval: true
+        });
+      } else {
+        setLoginError(msg || 'Invalid email or password. Please verify your credentials or create an account.');
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -492,10 +523,10 @@ export const FindDoctorsView: React.FC<Props> = ({
       const names = regName.trim().split(' ');
       const firstName = names[0];
       const lastName = names.slice(1).join(' ') || 'Patient';
-      let newSession: UserSession;
+      let res: any;
 
       if (regCohort === 'Parent') {
-        newSession = await api.registerParent({
+        res = await api.registerParent({
           email: regEmail,
           password: 'Secret123!',
           firstName,
@@ -503,7 +534,7 @@ export const FindDoctorsView: React.FC<Props> = ({
           phoneNumber: regPhone || '+91 98765 43210'
         });
       } else {
-        newSession = await api.registerAdult({
+        res = await api.registerAdult({
           email: regEmail,
           password: 'Secret123!',
           firstName,
@@ -514,23 +545,21 @@ export const FindDoctorsView: React.FC<Props> = ({
         });
       }
 
-      saveSession(newSession);
-      onAuthSuccess(newSession);
-      setAuthModalOpen(false);
-
-      if (pendingDoctor) {
-        onBookConsultation({
-          doctorId: pendingDoctor.id,
-          doctorUserId: pendingDoctor.practitionerUserId,
-          doctorName: pendingDoctor.name,
-          doctorSpecialty: pendingDoctor.specialty,
-          doctorLicense: pendingDoctor.licenseNumber,
-          consultationFee: pendingDoctor.consultationFee,
-          selectedSlot: pendingSlot,
-          appointmentDate: pendingDate,
-          appointmentSlotLabel: pendingSlotLabel
+      if (res?.requiresOtpVerification || res?.pendingAdminApproval || !res?.token) {
+        setModalOtpState({
+          email: res.email || regEmail,
+          displayName: res.displayName,
+          fromEmail: res.fromEmail,
+          sentViaSmtp: res.sentViaSmtp,
+          smtpError: res.smtpError,
+          devOtpPreview: res.devOtpPreview,
+          requiresAdminApproval: res.requiresAdminApproval,
+          pendingAdminApproval: res.pendingAdminApproval
         });
+        return;
       }
+
+      completePendingBookingWithSession(res);
     } catch (err: any) {
       setLoginError(err.message || 'Registration failed. Please try a different email.');
     } finally {
@@ -544,10 +573,10 @@ export const FindDoctorsView: React.FC<Props> = ({
       {/* 100% Full-Width Healthcare Banner with Relative Image */}
       <div className="relative w-full bg-[#09234B] text-white overflow-hidden py-10 lg:py-14 border-b border-slate-200">
         <div 
-          className="absolute inset-0 bg-cover bg-center opacity-25"
+          className="absolute inset-0 bg-cover bg-center opacity-55"
           style={{ backgroundImage: `url('/images/hero/hero-doctor-consultation.jpg')`, backgroundPosition: 'center 30%' }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/92 via-[#09234B]/70 to-[#09234B]/20" />
         
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-3xl">
@@ -978,6 +1007,17 @@ export const FindDoctorsView: React.FC<Props> = ({
             {/* Modal Body */}
             <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
               
+              {modalOtpState ? (
+                <EmailOtpVerificationCard
+                  state={modalOtpState}
+                  onVerifiedSession={completePendingBookingWithSession}
+                  onBackToLogin={() => {
+                    setModalOtpState(null);
+                    setAuthTab('signin');
+                  }}
+                />
+              ) : (
+              <>
               {loginError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1129,6 +1169,8 @@ export const FindDoctorsView: React.FC<Props> = ({
                     </button>
                   </div>
                 </form>
+              )}
+              </>
               )}
             </div>
 

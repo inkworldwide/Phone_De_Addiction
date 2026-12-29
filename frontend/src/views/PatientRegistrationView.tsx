@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { api, saveSession } from '../api/client';
 import { UserSession, UserCohort } from '../types';
+import { EmailOtpVerificationCard, RegistrationOtpState } from '../components/EmailOtpVerificationCard';
 import confetti from 'canvas-confetti';
 
 interface Props {
@@ -39,6 +40,7 @@ export const PatientRegistrationView: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registeredSession, setRegisteredSession] = useState<UserSession | null>(null);
+  const [otpState, setOtpState] = useState<RegistrationOtpState | null>(null);
 
   // Form Fields
   const [firstName, setFirstName] = useState('');
@@ -87,10 +89,9 @@ export const PatientRegistrationView: React.FC<Props> = ({
     setError(null);
 
     try {
-      // Use existing registration API or mock endpoint
-      let session: UserSession;
+      let res: any;
       if (cohort === 'Parent') {
-        session = await api.registerParent({
+        res = await api.registerParent({
           email,
           password,
           firstName,
@@ -98,7 +99,7 @@ export const PatientRegistrationView: React.FC<Props> = ({
           phoneNumber
         });
       } else {
-        session = await api.registerAdult({
+        res = await api.registerAdult({
           email,
           password,
           firstName,
@@ -108,9 +109,23 @@ export const PatientRegistrationView: React.FC<Props> = ({
         });
       }
 
-      saveSession(session);
-      setRegisteredSession(session);
-      onSuccess(session);
+      if (res?.requiresOtpVerification || res?.pendingAdminApproval || !res?.token) {
+        setOtpState({
+          email: res.email || email,
+          displayName: res.displayName,
+          fromEmail: res.fromEmail,
+          sentViaSmtp: res.sentViaSmtp,
+          smtpError: res.smtpError,
+          devOtpPreview: res.devOtpPreview,
+          requiresAdminApproval: res.requiresAdminApproval,
+          pendingAdminApproval: res.pendingAdminApproval
+        });
+        return;
+      }
+
+      saveSession(res);
+      setRegisteredSession(res);
+      onSuccess(res);
       confetti({ particleCount: 90, spread: 60 });
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please check details or email uniqueness.');
@@ -125,10 +140,10 @@ export const PatientRegistrationView: React.FC<Props> = ({
       {/* 100% Full-Width Healthcare Banner with Relative Image */}
       <div className="relative w-full bg-[#09234B] text-white overflow-hidden py-12 lg:py-16 border-b border-slate-200">
         <div 
-          className="absolute inset-0 bg-cover bg-center opacity-25"
+          className="absolute inset-0 bg-cover bg-center opacity-55"
           style={{ backgroundImage: `url('/images/hero/hero-doctor-consultation.jpg')`, backgroundPosition: 'center 35%' }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/92 via-[#09234B]/70 to-[#09234B]/20" />
         
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E5B54A]">
@@ -151,8 +166,19 @@ export const PatientRegistrationView: React.FC<Props> = ({
       {/* Main Content Area */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
-      {/* Success Card After Registration */}
-      {registeredSession ? (
+      {/* Step 2: Email OTP Verification & Admin Approval Card */}
+      {otpState ? (
+        <EmailOtpVerificationCard
+          state={otpState}
+          onVerifiedSession={(session) => {
+            setOtpState(null);
+            setRegisteredSession(session);
+            onSuccess(session);
+            confetti({ particleCount: 90, spread: 60 });
+          }}
+          onBackToLogin={onSignInClick}
+        />
+      ) : registeredSession ? (
         <div className="bg-white rounded-3xl p-8 border border-[#1672B9]/30 shadow-xl text-center space-y-6 animate-in fade-in">
           <div className="w-16 h-16 rounded-full bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-10 h-10" />

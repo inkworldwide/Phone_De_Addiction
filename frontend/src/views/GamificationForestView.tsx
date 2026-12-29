@@ -59,10 +59,10 @@ export const GamificationForestView: React.FC = () => {
       {/* 100% Full-Width Healthcare Banner with Relative Image */}
       <div className="relative w-full bg-[#09234B] text-white overflow-hidden py-10 lg:py-14 border-b border-slate-200">
         <div 
-          className="absolute inset-0 bg-cover bg-center opacity-25"
+          className="absolute inset-0 bg-cover bg-center opacity-55"
           style={{ backgroundImage: `url('/images/hero/hero-digital-detox.jpg')`, backgroundPosition: 'center 35%' }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B] via-[#09234B]/95 to-[#09234B]/75" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#09234B]/92 via-[#09234B]/70 to-[#09234B]/20" />
         
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 text-white">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E5B54A]">

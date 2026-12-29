@@ -7,6 +7,7 @@ using PhoneDeAddiction.Application.Common;
 using PhoneDeAddiction.Domain.Entities;
 using PhoneDeAddiction.Domain.Enums;
 using PhoneDeAddiction.Infrastructure.Persistence;
+using PhoneDeAddiction.WebAPI.Services;
 
 namespace PhoneDeAddiction.WebAPI.Controllers;
 
@@ -1284,6 +1285,502 @@ public class AdminController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { Id = id }, "Therapy module archived and deactivated."));
     }
 
+    // --- ADMIN EMAIL / SMTP CONFIGURATION & PATIENT REGISTRATION APPROVALS ---
+
+    [HttpGet("email-settings")]
+    public ActionResult<ApiResponse<PublicEmailSettingsResponse>> GetEmailSettings()
+    {
+        return Ok(ApiResponse<PublicEmailSettingsResponse>.Ok(EmailOtpService.GetSafePublicSettings()));
+    }
+
+    [HttpPut("email-settings")]
+    public async Task<ActionResult<ApiResponse<PublicEmailSettingsResponse>>> UpdateEmailSettings([FromBody] UpdateEmailSettingsRequest req)
+    {
+        var updated = EmailOtpService.SaveSettings(req);
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "EmailSettingsUpdated",
+            EntityName = "SystemEmailConfig",
+            EntityId = updated.FromEmail,
+            NewValuesJson = $"From={updated.FromEmail}; RequireOTP={updated.RequireEmailOtp}; RequireApproval={updated.RequireAdminApproval}"
+        });
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<PublicEmailSettingsResponse>.Ok(updated, "Admin email & verification policy saved."));
+    }
+
+    [HttpPost("email-settings/test")]
+    public async Task<ActionResult<ApiResponse<object>>> TestEmailSettings([FromBody] TestEmailSettingsRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.TestRecipientEmail))
+            return BadRequest(ApiResponse<object>.Fail("Please provide a recipient email address to send the test OTP email."));
+
+        var (ok, message) = await EmailOtpService.SendTestEmailAsync(req.TestRecipientEmail, req.OverrideSettings);
+        if (!ok)
+            return BadRequest(ApiResponse<object>.Fail(message));
+
+        return Ok(ApiResponse<object>.Ok(new { Sent = true, Recipient = req.TestRecipientEmail.Trim(), Message = message }, message));
+    }
+
+    [HttpGet("registrations/pending")]
+    public async Task<ActionResult<ApiResponse<List<object>>>> GetPendingRegistrations()
+    {
+        var pending = await _db.Users
+            .Include(u => u.Profile)
+            .Where(u => !u.IsDeleted && (u.Status == AccountStatus.PendingVerification || !u.IsEmailVerified))
+            .OrderByDescending(u => u.CreatedAtUtc)
+            .Select(u => new
+            {
+                u.Id,
+                u.Email,
+                PhoneNumber = u.PhoneNumber ?? string.Empty,
+                DisplayName = u.Profile != null ? u.Profile.DisplayName : u.Email,
+                FirstName = u.Profile != null ? u.Profile.FirstName : string.Empty,
+                LastName = u.Profile != null ? u.Profile.LastName : string.Empty,
+                Cohort = u.Cohort.ToString(),
+                GenderIdentity = u.Profile != null ? u.Profile.GenderIdentity : "Other's",
+                u.IsEmailVerified,
+                Status = u.Status.ToString(),
+                u.CreatedAtUtc
+            })
+            .ToListAsync();
+
+        return Ok(ApiResponse<List<object>>.Ok(pending.Cast<object>().ToList()));
+    }
+
+    [HttpPut("registrations/{id}/approve")]
+    public async Task<ActionResult<ApiResponse<object>>> ApproveRegistration(Guid id)
+    {
+        var user = await _db.Users.Include(u => u.Profile).FirstOrDefaultAsync(u => u.Id == id && !u.IsDeleted);
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("User registration record not found."));
+
+        user.IsEmailVerified = true;
+        user.Status = AccountStatus.Active;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "PatientRegistrationApproved",
+            EntityName = "User",
+            EntityId = user.Id.ToString(),
+            NewValuesJson = $"Approved registration for {user.Email}"
+        });
+        await _db.SaveChangesAsync();
+
+        await EmailOtpService.SendAccountDecisionEmailAsync(
+            user.Email,
+            user.Profile?.DisplayName ?? user.Email,
+            true
+        );
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Id,
+            user.Email,
+            Status = user.Status.ToString(),
+            user.IsEmailVerified
+        }, $"Account for {user.Email} approved & activated."));
+    }
+
+    [HttpPut("registrations/{id}/reject")]
+    public async Task<ActionResult<ApiResponse<object>>> RejectRegistration(Guid id, [FromBody] RejectRegistrationRequest? req)
+    {
+        var user = await _db.Users.Include(u => u.Profile).FirstOrDefaultAsync(u => u.Id == id && !u.IsDeleted);
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("User registration record not found."));
+
+        user.Status = AccountStatus.Suspended;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "PatientRegistrationRejected",
+            EntityName = "User",
+            EntityId = user.Id.ToString(),
+            NewValuesJson = $"Rejected {user.Email}. Reason: {req?.Reason ?? "Not specified"}"
+        });
+        await _db.SaveChangesAsync();
+
+        await EmailOtpService.SendAccountDecisionEmailAsync(
+            user.Email,
+            user.Profile?.DisplayName ?? user.Email,
+            false,
+            req?.Reason
+        );
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Id,
+            user.Email,
+            Status = user.Status.ToString()
+        }, $"Registration for {user.Email} marked as Suspended."));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // REVENUE SHARING MANAGEMENT (Doctors / Hospital / Diagnostic Centres / Platform Fee)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    [HttpGet("revenue-shares")]
+    public ActionResult<ApiResponse<object>> GetAllRevenueShares()
+    {
+        var rules = RevenueSharingStore.GetAll();
+        return Ok(ApiResponse<object>.Ok(rules));
+    }
+
+    [HttpPost("revenue-shares")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateRevenueShare([FromBody] UpsertRevenueShareRequest req)
+    {
+        if (req == null || string.IsNullOrWhiteSpace(req.Name))
+            return BadRequest(ApiResponse<object>.Fail("Revenue share rule name is required."));
+
+        try
+        {
+            var created = RevenueSharingStore.Create(
+                req.Name,
+                req.StakeholderType,
+                req.PartnerName ?? req.Name,
+                req.ServiceScope,
+                req.AllocationType,
+                req.ShareValue,
+                req.IsActive ?? true,
+                req.Notes
+            );
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "RevenueShareRuleCreated",
+                EntityName = "RevenueShareRule",
+                EntityId = created.Id.ToString(),
+                NewValuesJson = $"{created.StakeholderType}: {created.Name} ({created.ShareValue} {created.AllocationType}, Scope={created.ServiceScope})"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(created, $"Revenue sharing rule '{created.Name}' created."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPut("revenue-shares/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateRevenueShare(Guid id, [FromBody] UpsertRevenueShareRequest req)
+    {
+        if (req == null || string.IsNullOrWhiteSpace(req.Name))
+            return BadRequest(ApiResponse<object>.Fail("Revenue share rule name is required."));
+
+        try
+        {
+            var updated = RevenueSharingStore.Update(
+                id,
+                req.Name,
+                req.StakeholderType,
+                req.PartnerName ?? req.Name,
+                req.ServiceScope,
+                req.AllocationType,
+                req.ShareValue,
+                req.IsActive ?? true,
+                req.Notes
+            );
+
+            if (updated == null)
+                return NotFound(ApiResponse<object>.Fail("Revenue sharing rule not found."));
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "RevenueShareRuleUpdated",
+                EntityName = "RevenueShareRule",
+                EntityId = updated.Id.ToString(),
+                NewValuesJson = $"{updated.StakeholderType}: {updated.Name} ({updated.ShareValue} {updated.AllocationType}, Scope={updated.ServiceScope}, Active={updated.IsActive})"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(updated, $"Revenue sharing rule '{updated.Name}' updated."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpDelete("revenue-shares/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteRevenueShare(Guid id)
+    {
+        var deleted = RevenueSharingStore.Delete(id);
+        if (deleted == null)
+            return NotFound(ApiResponse<object>.Fail("Revenue sharing rule not found."));
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "RevenueShareRuleDeleted",
+            EntityName = "RevenueShareRule",
+            EntityId = deleted.Id.ToString(),
+            NewValuesJson = $"Deleted {deleted.StakeholderType} share rule '{deleted.Name}'"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { deleted.Id }, $"Revenue sharing rule '{deleted.Name}' deleted."));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // GOVT & NGO CARE SCHEMES + PATIENT APPROVALS + SPONSOR PAYMENT SHARES
+    // ──────────────────────────────────────────────────────────────────────────
+
+    [HttpGet("schemes")]
+    public ActionResult<ApiResponse<object>> GetAllSchemes()
+    {
+        var schemes = SponsorSchemeStore.GetAllSchemes();
+        var approvals = SponsorSchemeStore.GetAllApprovals();
+        var enriched = schemes.Select(s => new
+        {
+            s.Id,
+            s.SchemeCode,
+            s.Name,
+            s.Category,
+            s.SponsorOrganization,
+            s.PatientSubsidyPercent,
+            s.SponsorPaymentPercent,
+            s.MaxCoverageCapInr,
+            s.DoctorSharePercent,
+            s.HospitalSharePercent,
+            s.DiagnosticCentreSharePercent,
+            s.PlatformFeePercent,
+            s.AppliesToConsultations,
+            s.AppliesToDiagnosticTests,
+            s.AppliesToTherapies,
+            s.IsActive,
+            s.Notes,
+            s.UpdatedAtUtc,
+            ApprovedPatientsCount = approvals.Count(a => a.SchemeId == s.Id && a.ApprovalStatus.Equals("Approved", StringComparison.OrdinalIgnoreCase))
+        });
+        return Ok(ApiResponse<object>.Ok(enriched));
+    }
+
+    [HttpPost("schemes")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateScheme([FromBody] UpsertSponsorSchemeRequest req)
+    {
+        if (req == null) return BadRequest(ApiResponse<object>.Fail("Invalid scheme payload."));
+        try
+        {
+            var created = SponsorSchemeStore.CreateScheme(
+                req.SchemeCode,
+                req.Name,
+                req.Category,
+                req.SponsorOrganization ?? req.Name,
+                req.PatientSubsidyPercent,
+                req.SponsorPaymentPercent,
+                req.MaxCoverageCapInr,
+                req.DoctorSharePercent,
+                req.HospitalSharePercent,
+                req.DiagnosticCentreSharePercent,
+                req.PlatformFeePercent,
+                req.AppliesToConsultations ?? true,
+                req.AppliesToDiagnosticTests ?? true,
+                req.AppliesToTherapies ?? true,
+                req.IsActive ?? true,
+                req.Notes
+            );
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "SponsorSchemeCreated",
+                EntityName = "SponsorScheme",
+                EntityId = created.Id.ToString(),
+                NewValuesJson = $"{created.SchemeCode} ({created.Category}): PatientFree={created.PatientSubsidyPercent}%, SponsorPays={created.SponsorPaymentPercent}%, Dr={created.DoctorSharePercent}%, Hosp={created.HospitalSharePercent}%, Diag={created.DiagnosticCentreSharePercent}%, Plat={created.PlatformFeePercent}%"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(created, $"Care scheme '{created.Name}' created."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPut("schemes/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateScheme(Guid id, [FromBody] UpsertSponsorSchemeRequest req)
+    {
+        if (req == null) return BadRequest(ApiResponse<object>.Fail("Invalid scheme payload."));
+        try
+        {
+            var updated = SponsorSchemeStore.UpdateScheme(
+                id,
+                req.SchemeCode,
+                req.Name,
+                req.Category,
+                req.SponsorOrganization ?? req.Name,
+                req.PatientSubsidyPercent,
+                req.SponsorPaymentPercent,
+                req.MaxCoverageCapInr,
+                req.DoctorSharePercent,
+                req.HospitalSharePercent,
+                req.DiagnosticCentreSharePercent,
+                req.PlatformFeePercent,
+                req.AppliesToConsultations ?? true,
+                req.AppliesToDiagnosticTests ?? true,
+                req.AppliesToTherapies ?? true,
+                req.IsActive ?? true,
+                req.Notes
+            );
+            if (updated == null)
+                return NotFound(ApiResponse<object>.Fail("Care scheme not found."));
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "SponsorSchemeUpdated",
+                EntityName = "SponsorScheme",
+                EntityId = updated.Id.ToString(),
+                NewValuesJson = $"{updated.SchemeCode}: PatientFree={updated.PatientSubsidyPercent}%, SponsorPays={updated.SponsorPaymentPercent}%, Dr={updated.DoctorSharePercent}%, Hosp={updated.HospitalSharePercent}%, Diag={updated.DiagnosticCentreSharePercent}%, Plat={updated.PlatformFeePercent}%"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(updated, $"Care scheme '{updated.Name}' updated."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpDelete("schemes/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteScheme(Guid id)
+    {
+        var deleted = SponsorSchemeStore.DeleteScheme(id);
+        if (deleted == null)
+            return NotFound(ApiResponse<object>.Fail("Care scheme not found."));
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "SponsorSchemeDeleted",
+            EntityName = "SponsorScheme",
+            EntityId = deleted.Id.ToString(),
+            NewValuesJson = $"Deleted scheme {deleted.SchemeCode} ({deleted.Name})"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { deleted.Id }, $"Care scheme '{deleted.Name}' deleted."));
+    }
+
+    [HttpGet("scheme-approvals")]
+    public ActionResult<ApiResponse<object>> GetAllSchemeApprovals()
+    {
+        var approvals = SponsorSchemeStore.GetAllApprovals();
+        var schemes = SponsorSchemeStore.GetAllSchemes().ToDictionary(s => s.Id);
+        var result = approvals.Select(a =>
+        {
+            schemes.TryGetValue(a.SchemeId, out var sc);
+            return new
+            {
+                a.Id,
+                a.PatientUserId,
+                a.PatientEmail,
+                a.PatientName,
+                a.SchemeId,
+                SchemeCode = sc?.SchemeCode ?? "",
+                SchemeName = sc?.Name ?? "Removed Scheme",
+                SchemeCategory = sc?.Category ?? "",
+                PatientSubsidyPercent = sc?.PatientSubsidyPercent ?? 0,
+                a.BeneficiaryIdNumber,
+                a.ApprovalStatus,
+                a.ApprovedByEmail,
+                a.Notes,
+                a.ApprovedAtUtc
+            };
+        });
+        return Ok(ApiResponse<object>.Ok(result));
+    }
+
+    [HttpPost("scheme-approvals")]
+    public async Task<ActionResult<ApiResponse<object>>> UpsertPatientSchemeApproval([FromBody] CreatePatientSchemeApprovalRequest req)
+    {
+        if (req == null || string.IsNullOrWhiteSpace(req.PatientEmail))
+            return BadRequest(ApiResponse<object>.Fail("Patient email and scheme selection are required."));
+
+        try
+        {
+            var matchedUser = await _db.Users.Include(u => u.Profile)
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == req.PatientEmail.Trim().ToLower());
+
+            var approvedBy = User.FindFirstValue(ClaimTypes.Email) ?? "SuperAdmin";
+            var saved = SponsorSchemeStore.UpsertPatientApproval(
+                req.PatientUserId ?? matchedUser?.Id,
+                req.PatientEmail,
+                req.PatientName ?? matchedUser?.Profile?.DisplayName ?? req.PatientEmail,
+                req.SchemeId,
+                req.BeneficiaryIdNumber ?? "",
+                req.ApprovalStatus ?? "Approved",
+                approvedBy,
+                req.Notes
+            );
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "PatientSchemeApprovalUpdated",
+                EntityName = "PatientSchemeApproval",
+                EntityId = saved.Id.ToString(),
+                NewValuesJson = $"Patient={saved.PatientEmail}, SchemeId={saved.SchemeId}, BenId={saved.BeneficiaryIdNumber}, Status={saved.ApprovalStatus}"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(saved, $"Patient '{saved.PatientName}' scheme enrollment saved ({saved.ApprovalStatus})."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPut("scheme-approvals/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdatePatientSchemeApproval(Guid id, [FromBody] UpdatePatientSchemeApprovalRequest req)
+    {
+        var updated = SponsorSchemeStore.UpdateApprovalStatus(id, req.ApprovalStatus ?? "Approved", req.BeneficiaryIdNumber, req.Notes);
+        if (updated == null)
+            return NotFound(ApiResponse<object>.Fail("Patient scheme approval record not found."));
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "PatientSchemeStatusChanged",
+            EntityName = "PatientSchemeApproval",
+            EntityId = updated.Id.ToString(),
+            NewValuesJson = $"Patient={updated.PatientEmail}, Status={updated.ApprovalStatus}"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(updated, $"Beneficiary status updated to {updated.ApprovalStatus}."));
+    }
+
+    [HttpDelete("scheme-approvals/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeletePatientSchemeApproval(Guid id)
+    {
+        var deleted = SponsorSchemeStore.DeleteApproval(id);
+        if (deleted == null)
+            return NotFound(ApiResponse<object>.Fail("Patient scheme approval record not found."));
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "PatientSchemeApprovalDeleted",
+            EntityName = "PatientSchemeApproval",
+            EntityId = deleted.Id.ToString(),
+            NewValuesJson = $"Removed scheme approval for {deleted.PatientEmail}"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { deleted.Id }, $"Scheme approval removed for '{deleted.PatientEmail}'."));
+    }
+
     private Guid GetUserId()
     {
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -1405,4 +1902,59 @@ public record UpdateTherapyAdminRequest(
     string? ExercisesJson,
     int? Order,
     bool? IsActive
+);
+
+public record TestEmailSettingsRequest(
+    string TestRecipientEmail,
+    UpdateEmailSettingsRequest? OverrideSettings = null
+);
+
+public record RejectRegistrationRequest(
+    string? Reason = null
+);
+
+public record UpsertRevenueShareRequest(
+    string Name,
+    string StakeholderType,
+    string? PartnerName,
+    string ServiceScope,
+    string AllocationType,
+    decimal ShareValue,
+    bool? IsActive = true,
+    string? Notes = null
+);
+
+public record UpsertSponsorSchemeRequest(
+    string SchemeCode,
+    string Name,
+    string Category,
+    string? SponsorOrganization,
+    decimal PatientSubsidyPercent,
+    decimal SponsorPaymentPercent,
+    decimal MaxCoverageCapInr,
+    decimal DoctorSharePercent,
+    decimal HospitalSharePercent,
+    decimal DiagnosticCentreSharePercent,
+    decimal PlatformFeePercent,
+    bool? AppliesToConsultations = true,
+    bool? AppliesToDiagnosticTests = true,
+    bool? AppliesToTherapies = true,
+    bool? IsActive = true,
+    string? Notes = null
+);
+
+public record CreatePatientSchemeApprovalRequest(
+    Guid? PatientUserId,
+    string PatientEmail,
+    string? PatientName,
+    Guid SchemeId,
+    string? BeneficiaryIdNumber,
+    string? ApprovalStatus = "Approved",
+    string? Notes = null
+);
+
+public record UpdatePatientSchemeApprovalRequest(
+    string? ApprovalStatus,
+    string? BeneficiaryIdNumber = null,
+    string? Notes = null
 );
