@@ -17,7 +17,8 @@ import {
   Receipt,
   FileCheck2,
   Users,
-  KeyRound
+  KeyRound,
+  FlaskConical
 } from 'lucide-react';
 import { UserSession, HeaderContentSettings } from '../types';
 import {
@@ -73,8 +74,9 @@ export const Header: React.FC<Props> = ({
   }, []);
 
   const isAdmin = session?.roles?.some(r => r === 'SuperAdmin' || r === 'SuperAdministrator');
-  const isClinician = session?.roles?.some(r => r === 'Psychologist' || r === 'Psychiatrist' || r === 'BehavioralCoach') || session?.cohort === 'Clinician';
-  const isPatient = !!session && !isAdmin && !isClinician;
+  const isClinicalLab = session?.roles?.some(r => r === 'ClinicalLab');
+  const isClinician = !isClinicalLab && (session?.roles?.some(r => r === 'Psychologist' || r === 'Psychiatrist' || r === 'BehavioralCoach') || session?.cohort === 'Clinician');
+  const isPatient = !!session && !isAdmin && !isClinician && !isClinicalLab;
 
   const paymentsLabel = isAdmin 
     ? 'Payments & Ledger' 
@@ -89,6 +91,7 @@ export const Header: React.FC<Props> = ({
     { id: 'landing', label: 'HOME', icon: Home, show: true },
     ...(isAdmin ? [{ id: 'admin-portal', label: 'ADMIN PORTAL', icon: ShieldCheck, show: true }] : []),
     ...(isClinician ? [{ id: 'clinician-portal', label: 'CLINICIAN EMR', icon: Stethoscope, show: true }] : []),
+    ...((isClinicalLab || isAdmin) ? [{ id: 'clinical-lab-portal', label: 'CLINICAL LAB', icon: FlaskConical, show: true }] : []),
     { id: 'patient-reg', label: 'PATIENT REGISTER', show: visibility.showPatientRegistration },
     { id: 'assessments', label: screenersLabel, show: !!session && visibility.showScreeners },
     { id: 'adult-hub', label: 'ADULT CBT', show: visibility.showAdultCbt },
@@ -308,13 +311,15 @@ export const Header: React.FC<Props> = ({
                   type="button"
                   onClick={() =>
                     handleNavClick(
-                      isAdmin ? 'admin-portal' : isClinician ? 'clinician-portal' : 'adult-hub'
+                      isAdmin ? 'admin-portal' : isClinicalLab ? 'clinical-lab-portal' : isClinician ? 'clinician-portal' : 'adult-hub'
                     )
                   }
                   className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full hover:bg-[#EAF3FC]/70 border border-transparent hover:border-[#1672B9]/25 transition cursor-pointer"
                   title={
                     isAdmin
                       ? 'Return to Super Admin Governance Portal'
+                      : isClinicalLab
+                      ? 'Return to Clinical Pathology Lab Portal'
                       : isClinician
                       ? 'Return to Clinician EMR Portal'
                       : 'Go to Patient Dashboard'
@@ -323,6 +328,8 @@ export const Header: React.FC<Props> = ({
                   <div className="w-7 h-7 rounded-full bg-[#EAF3FC] text-[#1672B9] flex items-center justify-center font-bold text-xs border border-[#1672B9]/20">
                     {isAdmin ? (
                       <ShieldCheck className="w-3.5 h-3.5 text-[#1672B9]" />
+                    ) : isClinicalLab ? (
+                      <FlaskConical className="w-3.5 h-3.5 text-[#1672B9]" />
                     ) : (
                       <User className="w-3.5 h-3.5 text-[#1672B9]" />
                     )}
@@ -331,9 +338,9 @@ export const Header: React.FC<Props> = ({
                     <span className="text-xs font-bold text-slate-800 block">
                       {session.displayName.split(' ')[0]}
                     </span>
-                    {isAdmin && (
+                    {(isAdmin || isClinicalLab) && (
                       <span className="text-[9px] font-bold uppercase tracking-wider text-[#1672B9] block">
-                        Admin Portal
+                        {isAdmin ? 'Admin Portal' : 'Clinical Lab'}
                       </span>
                     )}
                   </div>

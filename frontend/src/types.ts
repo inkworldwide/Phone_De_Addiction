@@ -337,6 +337,7 @@ export interface PaymentDashboardRecord {
   workflowStatus?: ConsultationWorkflowStatus;
   prescribedScreenings?: PrescribedScreeningItem[];
   prescribedTherapies?: PrescribedTherapyItem[];
+  prescribedLabTests?: PrescribedLabTestItem[];
   isLiveWorkflow?: boolean;
   appointmentDate?: string;
   appointmentSlotLabel?: string;
@@ -414,6 +415,7 @@ export interface ClinicalConsultationRecord {
   triageStatus: 'Severe Clinical Risk' | 'Moderate Impairment' | 'Mild / Maintenance' | 'Discharged' | 'Awaiting Screener';
   prescribedScreenings: PrescribedScreeningItem[];
   prescribedTherapies?: PrescribedTherapyItem[];
+  prescribedLabTests?: PrescribedLabTestItem[];
   soapNote: {
     subjective: string;
     objective: string;
@@ -553,5 +555,92 @@ export interface ApprovedPatientSchemeOption {
   approvalStatus: string;
   approvedAtUtc?: string;
   scheme: SponsorScheme;
+}
+
+export type LabResultType = 'NumericRange' | 'Qualitative';
+export type LabResultFlag = 'Normal' | 'Negative' | 'Low' | 'High' | 'Positive' | 'Critical' | 'Pending';
+
+export interface MedicalLabParameter {
+  id: string;
+  parameterCode: string;
+  parameterName: string;
+  resultType: LabResultType;
+  unit: string;
+  normalMin?: number | null;
+  normalMax?: number | null;
+  expectedNegativeValue: string;
+  criticalLow?: number | null;
+  criticalHigh?: number | null;
+  displayNote?: string;
+}
+
+export interface MedicalLabTest {
+  id: string;
+  testCode: string;
+  name: string;
+  department: string;
+  sampleType: string;
+  turnaroundTime: string;
+  description: string;
+  priceInr: number;
+  doctorSharePercent: number;
+  clinicLabSharePercent: number;
+  hospitalSharePercent: number;
+  platformFeePercent: number;
+  isActive: boolean;
+  parameters: MedicalLabParameter[];
+  updatedAtUtc?: string;
+}
+
+export interface PrescribedLabTestParameterResult {
+  parameterId: string;
+  parameterCode: string;
+  parameterName: string;
+  resultType: LabResultType;
+  unit: string;
+  normalMin?: number | null;
+  normalMax?: number | null;
+  expectedNegativeValue?: string;
+  criticalLow?: number | null;
+  criticalHigh?: number | null;
+  observedValue?: number | null;
+  observedText?: string;
+  flag: LabResultFlag;
+}
+
+export interface PrescribedLabTestItem {
+  id: string;
+  consultationId: string;
+  patientUserId?: string;
+  patientName?: string;
+  patientId?: string;
+  patientEmail?: string;
+  patientAge?: number;
+  patientGender?: string;
+  labTestId: string;
+  testCode: string;
+  testName: string;
+  department: string;
+  sampleType: string;
+  turnaroundTime: string;
+  priceInr: number;
+  doctorSharePercent: number;
+  clinicLabSharePercent: number;
+  hospitalSharePercent: number;
+  platformFeePercent: number;
+  orderedByDoctorUserId?: string;
+  orderedByDoctorName: string;
+  orderedByDoctorSpecialty: string;
+  orderedAt: string;
+  clinicalNotes?: string;
+  status: 'Pending' | 'Sample Collected' | 'In Processing' | 'Completed';
+  specimenBarcode?: string;
+  collectedAt?: string;
+  processedByLabName?: string;
+  completedAt?: string;
+  labReportNumber?: string;
+  overallSummaryFlag?: 'Normal / Negative' | 'Abnormal / Review Required' | 'Critical Alert';
+  pathologistImpression?: string;
+  results: PrescribedLabTestParameterResult[];
 }
 

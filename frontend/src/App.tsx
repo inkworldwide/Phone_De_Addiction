@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, Stethoscope } from 'lucide-react';
+import { Lock, Stethoscope, FlaskConical } from 'lucide-react';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { EmergencyCrisisModal } from './components/EmergencyCrisisModal';
@@ -18,6 +18,7 @@ import { ClinicianPortalView } from './views/ClinicianPortalView';
 import { GamificationForestView } from './views/GamificationForestView';
 import { BillingNgoView } from './views/BillingNgoView';
 import { AdminPortalView } from './views/AdminPortalView';
+import { ClinicalLabPortalView } from './views/ClinicalLabPortalView';
 import { AuthOnboardingView } from './views/AuthOnboardingView';
 import { PatientRegistrationView } from './views/PatientRegistrationView';
 import { PaymentAppointmentsDashboardView } from './views/PaymentAppointmentsDashboardView';
@@ -85,6 +86,8 @@ export const App: React.FC = () => {
         setActiveView('find-doctors');
       } else if (hash === 'admin' || hash === 'admin-portal') {
         setActiveView('admin-portal');
+      } else if (hash === 'clinical-lab' || hash === 'lab-portal') {
+        setActiveView('clinical-lab-portal');
       } else if (hash === 'cbt' || hash === 'adult-hub') {
         setActiveView('adult-hub');
       }
@@ -107,7 +110,9 @@ export const App: React.FC = () => {
   const handleLoginSuccess = (newSession: UserSession) => {
     setSession(newSession);
     // Route to appropriate initial dashboard based on role/cohort
-    if (newSession.roles.includes('Psychologist') || newSession.roles.includes('Psychiatrist')) {
+    if (newSession.roles.includes('ClinicalLab')) {
+      setActiveView('clinical-lab-portal');
+    } else if (newSession.roles.includes('Psychologist') || newSession.roles.includes('Psychiatrist')) {
       setActiveView('clinician-portal');
     } else if (newSession.roles.includes('ParentGuardian')) {
       setActiveView('parent-portal');
@@ -369,6 +374,35 @@ export const App: React.FC = () => {
 
         {activeView === 'billing-ngo' && (
           <BillingNgoView />
+        )}
+
+        {activeView === 'clinical-lab-portal' && (
+          (session?.roles?.some(r => r === 'ClinicalLab' || r === 'SuperAdmin' || r === 'SuperAdministrator')) ? (
+            <ClinicalLabPortalView session={session!} />
+          ) : (
+            <div className="py-12 text-center">
+              <div className="max-w-md mx-auto bg-white p-8 rounded-3xl shadow-sm border border-slate-200 space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#1672B9] border border-blue-200 flex items-center justify-center mx-auto shadow-xs">
+                  <FlaskConical className="w-7 h-7" />
+                </div>
+                <h2 className="text-xl font-black text-slate-900 font-['Raleway',sans-serif]">
+                  Clinical Pathology Lab Access Required
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Sample collection, lab result entry, and reference-range reporting are restricted to authorized Clinical Lab Technicians and Administrators.
+                </p>
+                <button
+                  onClick={() => {
+                    setAuthCohort('Clinician');
+                    setActiveView('auth');
+                  }}
+                  className="medi-btn medi-btn-primary w-full cursor-pointer font-bold shadow-md"
+                >
+                  Clinical Lab Sign In
+                </button>
+              </div>
+            </div>
+          )
         )}
 
         {activeView === 'admin-portal' && (

@@ -1781,6 +1781,301 @@ public class AdminController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { deleted.Id }, $"Scheme approval removed for '{deleted.PatientEmail}'."));
     }
 
+    // ──────────────────────────────────────────────────────────────────────────
+    // CLINICAL LABORATORY / MEDICAL TESTS MASTER (Prices, Ranges, Payment Shares)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    [HttpGet("lab-tests/all")]
+    public ActionResult<ApiResponse<object>> GetAllLabTestsAdmin()
+    {
+        var list = MedicalLabTestStore.GetAll();
+        return Ok(ApiResponse<object>.Ok(list));
+    }
+
+    [HttpPost("lab-tests")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateLabTestAdmin([FromBody] UpsertMedicalLabTestRequest req)
+    {
+        if (req == null) return BadRequest(ApiResponse<object>.Fail("Invalid lab test payload."));
+        try
+        {
+            var created = MedicalLabTestStore.Create(new MedicalLabTestDefinition
+            {
+                TestCode = req.TestCode,
+                Name = req.Name,
+                Department = req.Department ?? "Biochemistry",
+                SampleType = req.SampleType ?? "Serum",
+                TurnaroundTime = req.TurnaroundTime ?? "Same Day (6 Hours)",
+                Description = req.Description ?? "",
+                PriceInr = req.PriceInr,
+                DoctorSharePercent = req.DoctorSharePercent,
+                ClinicLabSharePercent = req.ClinicLabSharePercent,
+                HospitalSharePercent = req.HospitalSharePercent,
+                PlatformFeePercent = req.PlatformFeePercent,
+                IsActive = req.IsActive ?? true,
+                Parameters = (req.Parameters ?? new()).Select(p => new LabParameterDefinition
+                {
+                    Id = p.Id ?? Guid.NewGuid(),
+                    ParameterCode = p.ParameterCode ?? "",
+                    ParameterName = p.ParameterName,
+                    ResultType = p.ResultType ?? "NumericRange",
+                    Unit = p.Unit ?? "",
+                    NormalMin = p.NormalMin,
+                    NormalMax = p.NormalMax,
+                    ExpectedNegativeValue = p.ExpectedNegativeValue ?? "Negative",
+                    CriticalLow = p.CriticalLow,
+                    CriticalHigh = p.CriticalHigh,
+                    DisplayNote = p.DisplayNote ?? ""
+                }).ToList()
+            });
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "MedicalLabTestCreated",
+                EntityName = "MedicalLabTest",
+                EntityId = created.Id.ToString(),
+                NewValuesJson = $"{created.TestCode}: {created.Name} | ₹{created.PriceInr} (Dr:{created.DoctorSharePercent}% Lab:{created.ClinicLabSharePercent}% Hosp:{created.HospitalSharePercent}% Plat:{created.PlatformFeePercent}%)"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(created, $"Medical lab test '{created.Name}' created."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPut("lab-tests/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateLabTestAdmin(Guid id, [FromBody] UpsertMedicalLabTestRequest req)
+    {
+        if (req == null) return BadRequest(ApiResponse<object>.Fail("Invalid lab test payload."));
+        try
+        {
+            var updated = MedicalLabTestStore.Update(id, new MedicalLabTestDefinition
+            {
+                TestCode = req.TestCode,
+                Name = req.Name,
+                Department = req.Department ?? "Biochemistry",
+                SampleType = req.SampleType ?? "Serum",
+                TurnaroundTime = req.TurnaroundTime ?? "Same Day (6 Hours)",
+                Description = req.Description ?? "",
+                PriceInr = req.PriceInr,
+                DoctorSharePercent = req.DoctorSharePercent,
+                ClinicLabSharePercent = req.ClinicLabSharePercent,
+                HospitalSharePercent = req.HospitalSharePercent,
+                PlatformFeePercent = req.PlatformFeePercent,
+                IsActive = req.IsActive ?? true,
+                Parameters = (req.Parameters ?? new()).Select(p => new LabParameterDefinition
+                {
+                    Id = p.Id ?? Guid.NewGuid(),
+                    ParameterCode = p.ParameterCode ?? "",
+                    ParameterName = p.ParameterName,
+                    ResultType = p.ResultType ?? "NumericRange",
+                    Unit = p.Unit ?? "",
+                    NormalMin = p.NormalMin,
+                    NormalMax = p.NormalMax,
+                    ExpectedNegativeValue = p.ExpectedNegativeValue ?? "Negative",
+                    CriticalLow = p.CriticalLow,
+                    CriticalHigh = p.CriticalHigh,
+                    DisplayNote = p.DisplayNote ?? ""
+                }).ToList()
+            });
+            if (updated == null)
+                return NotFound(ApiResponse<object>.Fail("Medical lab test not found."));
+
+            await _db.AuditLogs.AddAsync(new AuditLog
+            {
+                UserId = GetUserId(),
+                Action = "MedicalLabTestUpdated",
+                EntityName = "MedicalLabTest",
+                EntityId = updated.Id.ToString(),
+                NewValuesJson = $"{updated.TestCode}: {updated.Name} | ₹{updated.PriceInr} | Active={updated.IsActive}"
+            });
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.Ok(updated, $"Medical lab test '{updated.Name}' updated."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+    }
+
+    [HttpDelete("lab-tests/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteLabTestAdmin(Guid id)
+    {
+        var deleted = MedicalLabTestStore.Delete(id);
+        if (deleted == null)
+            return NotFound(ApiResponse<object>.Fail("Medical lab test not found."));
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "MedicalLabTestDeleted",
+            EntityName = "MedicalLabTest",
+            EntityId = deleted.Id.ToString(),
+            NewValuesJson = $"Deleted lab test {deleted.TestCode} ({deleted.Name})"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { deleted.Id }, $"Medical lab test '{deleted.Name}' deleted."));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // CLINICAL LABORATORY LOGIN USERS MANAGEMENT (Role = ClinicalLab)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    [HttpGet("lab-users")]
+    public async Task<ActionResult<ApiResponse<List<object>>>> GetAllLabUsersAdmin()
+    {
+        var labUsers = await _db.Users
+            .Include(u => u.Profile)
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .Where(u => u.UserRoles.Any(ur => ur.Role!.Name == "ClinicalLab"))
+            .OrderByDescending(u => u.CreatedAtUtc)
+            .ToListAsync();
+
+        var result = labUsers.Select(u => new
+        {
+            u.Id,
+            u.Email,
+            PhoneNumber = u.PhoneNumber ?? string.Empty,
+            DisplayName = u.Profile?.DisplayName ?? u.Email,
+            FirstName = u.Profile?.FirstName ?? string.Empty,
+            LastName = u.Profile?.LastName ?? string.Empty,
+            Status = u.Status.ToString(),
+            IsEnabled = u.Status == AccountStatus.Active,
+            u.CreatedAtUtc
+        }).Cast<object>().ToList();
+
+        return Ok(ApiResponse<List<object>>.Ok(result));
+    }
+
+    [HttpPost("lab-users")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateLabUserAdmin([FromBody] CreateLabUserRequest req)
+    {
+        if (req == null || string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.DisplayName))
+            return BadRequest(ApiResponse<object>.Fail("Lab Display Name and Login Email are required."));
+
+        var email = req.Email.Trim().ToLower();
+        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == email))
+            return BadRequest(ApiResponse<object>.Fail($"An account with email '{req.Email}' already exists."));
+
+        var pwd = string.IsNullOrWhiteSpace(req.Password) ? "Secret123!" : req.Password.Trim();
+        if (pwd.Length < 6)
+            return BadRequest(ApiResponse<object>.Fail("Password must be at least 6 characters."));
+
+        var labRole = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "ClinicalLab");
+        if (labRole == null)
+        {
+            labRole = new Role { Name = "ClinicalLab", Description = "Clinical Laboratory Technician" };
+            await _db.Roles.AddAsync(labRole);
+            await _db.SaveChangesAsync();
+        }
+
+        var parts = req.DisplayName.Trim().Split(' ', 2);
+        var user = new User
+        {
+            Email = email,
+            PhoneNumber = req.PhoneNumber?.Trim(),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(pwd),
+            Cohort = UserCohort.Staff,
+            Status = AccountStatus.Active,
+            IsEmailVerified = true,
+            Profile = new UserProfile
+            {
+                FirstName = parts[0],
+                LastName = parts.Length > 1 ? parts[1] : "Lab",
+                DisplayName = req.DisplayName.Trim(),
+                DailyScreenQuotaMinutes = 120
+            }
+        };
+        user.UserRoles.Add(new UserRole { RoleId = labRole.Id });
+
+        await _db.Users.AddAsync(user);
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "ClinicalLabUserCreated",
+            EntityName = "User",
+            EntityId = user.Id.ToString(),
+            NewValuesJson = $"Created Clinical Lab login '{user.Email}' ({user.Profile.DisplayName})"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Id,
+            user.Email,
+            DisplayName = user.Profile.DisplayName,
+            PhoneNumber = user.PhoneNumber ?? string.Empty,
+            Status = user.Status.ToString(),
+            IsEnabled = true
+        }, $"Clinical Lab user '{user.Email}' created."));
+    }
+
+    [HttpPut("lab-users/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateLabUserAdmin(Guid id, [FromBody] UpdateLabUserRequest req)
+    {
+        var user = await _db.Users.Include(u => u.Profile).FirstOrDefaultAsync(u => u.Id == id);
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("Clinical Lab user not found."));
+
+        if (!string.IsNullOrWhiteSpace(req.Email))
+        {
+            var nextEmail = req.Email.Trim().ToLower();
+            if (!nextEmail.Equals(user.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                if (await _db.Users.AnyAsync(other => other.Id != user.Id && other.Email.ToLower() == nextEmail))
+                    return BadRequest(ApiResponse<object>.Fail($"Email '{req.Email}' is already in use."));
+                user.Email = nextEmail;
+            }
+        }
+        if (req.PhoneNumber != null) user.PhoneNumber = req.PhoneNumber.Trim();
+        if (!string.IsNullOrWhiteSpace(req.NewPassword))
+        {
+            if (req.NewPassword.Trim().Length < 6)
+                return BadRequest(ApiResponse<object>.Fail("Password must be at least 6 characters."));
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.NewPassword.Trim());
+            user.SecurityStamp = $"PWD_SET_{Guid.NewGuid():N}";
+        }
+        if (!string.IsNullOrWhiteSpace(req.Status))
+        {
+            user.Status = req.Status.Equals("Active", StringComparison.OrdinalIgnoreCase)
+                ? AccountStatus.Active
+                : AccountStatus.Suspended;
+        }
+        if (!string.IsNullOrWhiteSpace(req.DisplayName) && user.Profile != null)
+        {
+            user.Profile.DisplayName = req.DisplayName.Trim();
+        }
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            user.Id,
+            user.Email,
+            DisplayName = user.Profile?.DisplayName ?? user.Email,
+            Status = user.Status.ToString(),
+            IsEnabled = user.Status == AccountStatus.Active
+        }, "Clinical Lab account updated."));
+    }
+
+    [HttpDelete("lab-users/{id}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteLabUserAdmin(Guid id)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+        if (user == null)
+            return NotFound(ApiResponse<object>.Fail("Clinical Lab user not found."));
+
+        _db.Users.Remove(user);
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { id }, $"Removed Clinical Lab account '{user.Email}'."));
+    }
+
     private Guid GetUserId()
     {
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -1957,4 +2252,49 @@ public record UpdatePatientSchemeApprovalRequest(
     string? ApprovalStatus,
     string? BeneficiaryIdNumber = null,
     string? Notes = null
+);
+
+public record UpsertLabParameterDto(
+    Guid? Id,
+    string? ParameterCode,
+    string ParameterName,
+    string? ResultType,
+    string? Unit,
+    decimal? NormalMin,
+    decimal? NormalMax,
+    string? ExpectedNegativeValue,
+    decimal? CriticalLow,
+    decimal? CriticalHigh,
+    string? DisplayNote
+);
+
+public record UpsertMedicalLabTestRequest(
+    string TestCode,
+    string Name,
+    string? Department,
+    string? SampleType,
+    string? TurnaroundTime,
+    string? Description,
+    decimal PriceInr,
+    decimal DoctorSharePercent,
+    decimal ClinicLabSharePercent,
+    decimal HospitalSharePercent,
+    decimal PlatformFeePercent,
+    bool? IsActive,
+    List<UpsertLabParameterDto> Parameters
+);
+
+public record CreateLabUserRequest(
+    string DisplayName,
+    string Email,
+    string? Password = null,
+    string? PhoneNumber = null
+);
+
+public record UpdateLabUserRequest(
+    string? DisplayName = null,
+    string? Email = null,
+    string? PhoneNumber = null,
+    string? NewPassword = null,
+    string? Status = null
 );

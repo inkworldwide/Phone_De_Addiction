@@ -48,7 +48,8 @@ import {
   Mail,
   Send,
   UserCheck,
-  Calculator
+  Calculator,
+  FlaskConical
 } from 'lucide-react';
 import {
   PlatformVisibilitySettings,
@@ -61,7 +62,10 @@ import {
   RevenueAllocationType,
   SponsorScheme,
   SponsorSchemeCategory,
-  PatientSchemeApproval
+  PatientSchemeApproval,
+  MedicalLabTest,
+  MedicalLabParameter,
+  LabResultType
 } from '../types';
 import {
   calculateRevenueBreakdown,
@@ -92,7 +96,7 @@ import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 
 export const AdminPortalView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'therapies' | 'email-approvals' | 'revenue' | 'audit' | 'visibility'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'header' | 'hero' | 'sections' | 'blog' | 'doctors' | 'patients' | 'screeners' | 'therapies' | 'lab-tests' | 'email-approvals' | 'revenue' | 'audit' | 'visibility'>('overview');
   const [loading, setLoading] = useState(true);
   const [savingCms, setSavingCms] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -186,6 +190,21 @@ export const AdminPortalView: React.FC = () => {
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [savingApproval, setSavingApproval] = useState(false);
   const [approvalSaveError, setApprovalSaveError] = useState<string | null>(null);
+
+  // Medical / Clinical Laboratory Tests Master State
+  const [labTestsList, setLabTestsList] = useState<MedicalLabTest[]>([]);
+  const [labTestsLoadError, setLabTestsLoadError] = useState<string | null>(null);
+  const [editingLabTest, setEditingLabTest] = useState<Partial<MedicalLabTest> | null>(null);
+  const [isLabTestModalOpen, setIsLabTestModalOpen] = useState(false);
+  const [savingLabTest, setSavingLabTest] = useState(false);
+  const [labTestSaveError, setLabTestSaveError] = useState<string | null>(null);
+
+  // Clinical Lab Login Accounts State
+  const [labUsersList, setLabUsersList] = useState<any[]>([]);
+  const [editingLabUser, setEditingLabUser] = useState<any | null>(null);
+  const [isLabUserModalOpen, setIsLabUserModalOpen] = useState(false);
+  const [savingLabUser, setSavingLabUser] = useState(false);
+  const [labUserSaveError, setLabUserSaveError] = useState<string | null>(null);
   const [specialtyActionMode, setSpecialtyActionMode] = useState<'none' | 'add' | 'edit'>('none');
   const [specialtyDraftInput, setSpecialtyDraftInput] = useState('');
   const [isSpecialtyManagerOpen, setIsSpecialtyManagerOpen] = useState(false);
@@ -275,8 +294,9 @@ export const AdminPortalView: React.FC = () => {
     setCliniciansLoadError(null);
     setTherapiesLoadError(null);
     setRevenueLoadError(null);
+    setLabTestsLoadError(null);
     try {
-      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats, thps, emailCfg, pendRegs, revRules, schemesData, schemeAppData] = await Promise.all([
+      const [ov, esc, scrs, pclin, logs, cms, docs, tests, specs, pats, thps, emailCfg, pendRegs, revRules, schemesData, schemeAppData, labTestsData, labUsersData] = await Promise.all([
         api.getAdminOverview().catch(() => null),
         api.getAdminEscalations().catch(() => []),
         api.getScreeningSubmissions().catch(() => []),
@@ -304,7 +324,12 @@ export const AdminPortalView: React.FC = () => {
           return [];
         }),
         api.getAllSchemesAdmin().catch(() => []),
-        api.getAllSchemeApprovalsAdmin().catch(() => [])
+        api.getAllSchemeApprovalsAdmin().catch(() => []),
+        api.getAllLabTestsAdmin().catch((err) => {
+          setLabTestsLoadError(formatAdminApiError(err, '/api/v1/admin/lab-tests/all'));
+          return [];
+        }),
+        api.getAllLabUsersAdmin().catch(() => [])
       ]);
 
       if (ov) setOverview(ov);
@@ -319,6 +344,8 @@ export const AdminPortalView: React.FC = () => {
       if (Array.isArray(revRules)) setRevenueRules(revRules);
       if (Array.isArray(schemesData)) setSchemesList(schemesData);
       if (Array.isArray(schemeAppData)) setSchemeApprovalsList(schemeAppData);
+      if (Array.isArray(labTestsData)) setLabTestsList(labTestsData);
+      if (Array.isArray(labUsersData)) setLabUsersList(labUsersData);
       if (emailCfg) {
         setEmailConfig((prev: any) => ({ ...prev, ...emailCfg, smtpPassword: '' }));
         if (!testEmailTarget && emailCfg.adminNotificationEmail) {
@@ -1235,6 +1262,262 @@ export const AdminPortalView: React.FC = () => {
   };
 
   // -------------------------------------------------------------
+  // Clinical Laboratory / Medical Tests Master CRUD Handlers
+  // -------------------------------------------------------------
+  const openAddLabTest = () => {
+    setLabTestSaveError(null);
+    setEditingLabTest({
+      testCode: '',
+      name: '',
+      department: 'Biochemistry',
+      sampleType: 'Serum',
+      turnaroundTime: 'Same Day (6 Hours)',
+      description: '',
+      priceInr: 500,
+      doctorSharePercent: 15,
+      clinicLabSharePercent: 55,
+      hospitalSharePercent: 20,
+      platformFeePercent: 10,
+      isActive: true,
+      parameters: [
+        {
+          id: `param-${Date.now()}`,
+          parameterCode: 'ANALYTE_1',
+          parameterName: '',
+          resultType: 'NumericRange',
+          unit: 'mg/dL',
+          normalMin: 0,
+          normalMax: 100,
+          expectedNegativeValue: 'Negative',
+          criticalLow: null,
+          criticalHigh: null,
+          displayNote: ''
+        }
+      ]
+    });
+    setIsLabTestModalOpen(true);
+  };
+
+  const openEditLabTest = (test: MedicalLabTest) => {
+    setLabTestSaveError(null);
+    setEditingLabTest({
+      ...test,
+      parameters: (test.parameters || []).map((p) => ({ ...p }))
+    });
+    setIsLabTestModalOpen(true);
+  };
+
+  const addLabParameterRow = () => {
+    if (!editingLabTest) return;
+    const nextIdx = (editingLabTest.parameters?.length || 0) + 1;
+    setEditingLabTest({
+      ...editingLabTest,
+      parameters: [
+        ...(editingLabTest.parameters || []),
+        {
+          id: `param-${Date.now()}-${nextIdx}`,
+          parameterCode: `PRM_${nextIdx}`,
+          parameterName: '',
+          resultType: 'NumericRange',
+          unit: '',
+          normalMin: 0,
+          normalMax: 100,
+          expectedNegativeValue: 'Negative',
+          criticalLow: null,
+          criticalHigh: null,
+          displayNote: ''
+        }
+      ]
+    });
+  };
+
+  const updateLabParameterRow = (idx: number, patch: Partial<MedicalLabParameter>) => {
+    if (!editingLabTest) return;
+    const next = [...(editingLabTest.parameters || [])];
+    next[idx] = { ...next[idx], ...patch };
+    setEditingLabTest({ ...editingLabTest, parameters: next });
+  };
+
+  const removeLabParameterRow = (idx: number) => {
+    if (!editingLabTest) return;
+    const next = (editingLabTest.parameters || []).filter((_, i) => i !== idx);
+    setEditingLabTest({ ...editingLabTest, parameters: next });
+  };
+
+  const handleSaveLabTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLabTest || savingLabTest) return;
+    const cleanCode = (editingLabTest.testCode || '').trim().toUpperCase();
+    const cleanName = (editingLabTest.name || '').trim();
+    const params = (editingLabTest.parameters || []).filter((p) => (p.parameterName || '').trim().length > 0);
+    if (!cleanCode || !cleanName) {
+      setLabTestSaveError('Test Code and Test Name are required.');
+      return;
+    }
+    if (params.length === 0) {
+      setLabTestSaveError('Please define at least one test parameter / reference range.');
+      return;
+    }
+
+    setLabTestSaveError(null);
+    setSavingLabTest(true);
+    try {
+      const payload = {
+        testCode: cleanCode,
+        name: cleanName,
+        department: editingLabTest.department || 'Biochemistry',
+        sampleType: editingLabTest.sampleType || 'Serum',
+        turnaroundTime: editingLabTest.turnaroundTime || 'Same Day (6 Hours)',
+        description: (editingLabTest.description || '').trim(),
+        priceInr: Number(editingLabTest.priceInr ?? 0),
+        doctorSharePercent: Number(editingLabTest.doctorSharePercent ?? 15),
+        clinicLabSharePercent: Number(editingLabTest.clinicLabSharePercent ?? 55),
+        hospitalSharePercent: Number(editingLabTest.hospitalSharePercent ?? 20),
+        platformFeePercent: Number(editingLabTest.platformFeePercent ?? 10),
+        isActive: editingLabTest.isActive !== false,
+        parameters: params.map((p) => ({
+          id: p.id && /^[0-9a-f-]{36}$/i.test(p.id) ? p.id : undefined,
+          parameterCode: (p.parameterCode || 'PRM').trim().toUpperCase(),
+          parameterName: p.parameterName.trim(),
+          resultType: p.resultType || 'NumericRange',
+          unit: (p.unit || '').trim(),
+          normalMin: p.resultType === 'NumericRange' ? (p.normalMin ?? null) : null,
+          normalMax: p.resultType === 'NumericRange' ? (p.normalMax ?? null) : null,
+          expectedNegativeValue: p.resultType === 'Qualitative' ? (p.expectedNegativeValue || 'Negative') : 'Negative',
+          criticalLow: p.resultType === 'NumericRange' ? (p.criticalLow ?? null) : null,
+          criticalHigh: p.resultType === 'NumericRange' ? (p.criticalHigh ?? null) : null,
+          displayNote: (p.displayNote || '').trim()
+        }))
+      };
+
+      if (editingLabTest.id) {
+        await api.updateLabTestAdmin(editingLabTest.id, payload);
+        showToast(`✓ Medical lab test "${payload.name}" updated.`);
+      } else {
+        await api.createLabTestAdmin(payload);
+        showToast(`✓ Medical lab test "${payload.name}" created.`);
+      }
+
+      setIsLabTestModalOpen(false);
+      setEditingLabTest(null);
+      const updated = await api.getAllLabTestsAdmin();
+      if (Array.isArray(updated)) setLabTestsList(updated);
+    } catch (err: any) {
+      setLabTestSaveError(err?.message || 'Unable to save medical lab test.');
+    } finally {
+      setSavingLabTest(false);
+    }
+  };
+
+  const handleToggleLabTestActive = async (test: MedicalLabTest) => {
+    try {
+      const nextActive = !test.isActive;
+      await api.updateLabTestAdmin(test.id, { ...test, isActive: nextActive });
+      showToast(`✓ "${test.name}" ${nextActive ? 'activated' : 'paused'}.`);
+      const updated = await api.getAllLabTestsAdmin();
+      if (Array.isArray(updated)) setLabTestsList(updated);
+    } catch (err: any) {
+      alert(err?.message || 'Error toggling lab test status.');
+    }
+  };
+
+  const handleDeleteLabTest = async (test: MedicalLabTest) => {
+    if (!window.confirm(`Delete medical lab test "${test.name}" (${test.testCode})?`)) return;
+    try {
+      await api.deleteLabTestAdmin(test.id);
+      showToast(`✓ Deleted "${test.name}".`);
+      const updated = await api.getAllLabTestsAdmin();
+      if (Array.isArray(updated)) setLabTestsList(updated);
+    } catch (err: any) {
+      alert(err?.message || 'Error deleting lab test.');
+    }
+  };
+
+  // Clinical Lab Login Accounts CRUD Handlers
+  const openAddLabUser = () => {
+    setLabUserSaveError(null);
+    setEditingLabUser({
+      displayName: '',
+      email: '',
+      password: 'Secret123!',
+      phoneNumber: '',
+      isEnabled: true
+    });
+    setIsLabUserModalOpen(true);
+  };
+
+  const openEditLabUser = (u: any) => {
+    setLabUserSaveError(null);
+    setEditingLabUser({ ...u, newPassword: '' });
+    setIsLabUserModalOpen(true);
+  };
+
+  const handleSaveLabUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLabUser || savingLabUser) return;
+    if (!editingLabUser.displayName?.trim() || !editingLabUser.email?.trim()) {
+      setLabUserSaveError('Lab Display Name and Login Email are required.');
+      return;
+    }
+
+    setLabUserSaveError(null);
+    setSavingLabUser(true);
+    try {
+      if (editingLabUser.id) {
+        await api.updateLabUserAdmin(editingLabUser.id, {
+          displayName: editingLabUser.displayName.trim(),
+          email: editingLabUser.email.trim(),
+          phoneNumber: (editingLabUser.phoneNumber || '').trim(),
+          newPassword: editingLabUser.newPassword?.trim() || undefined,
+          status: editingLabUser.isEnabled !== false ? 'Active' : 'Suspended'
+        });
+        showToast(`✓ Updated Clinical Lab login "${editingLabUser.email}".`);
+      } else {
+        await api.createLabUserAdmin({
+          displayName: editingLabUser.displayName.trim(),
+          email: editingLabUser.email.trim(),
+          password: editingLabUser.password || 'Secret123!',
+          phoneNumber: (editingLabUser.phoneNumber || '').trim()
+        });
+        showToast(`✓ Created Clinical Lab login "${editingLabUser.email}".`);
+      }
+
+      setIsLabUserModalOpen(false);
+      setEditingLabUser(null);
+      const updated = await api.getAllLabUsersAdmin();
+      if (Array.isArray(updated)) setLabUsersList(updated);
+    } catch (err: any) {
+      setLabUserSaveError(err?.message || 'Unable to save Clinical Lab user.');
+    } finally {
+      setSavingLabUser(false);
+    }
+  };
+
+  const handleToggleLabUserActive = async (u: any) => {
+    try {
+      const nextStatus = u.isEnabled ? 'Suspended' : 'Active';
+      await api.updateLabUserAdmin(u.id, { status: nextStatus });
+      showToast(`✓ Clinical Lab login "${u.email}" ${nextStatus === 'Active' ? 'enabled' : 'disabled'}.`);
+      const updated = await api.getAllLabUsersAdmin();
+      if (Array.isArray(updated)) setLabUsersList(updated);
+    } catch (err: any) {
+      alert(err?.message || 'Error updating Clinical Lab status.');
+    }
+  };
+
+  const handleDeleteLabUser = async (u: any) => {
+    if (!window.confirm(`Remove Clinical Lab login account "${u.email}"?`)) return;
+    try {
+      await api.deleteLabUserAdmin(u.id);
+      showToast(`✓ Removed "${u.email}".`);
+      const updated = await api.getAllLabUsersAdmin();
+      if (Array.isArray(updated)) setLabUsersList(updated);
+    } catch (err: any) {
+      alert(err?.message || 'Error deleting Clinical Lab user.');
+    }
+  };
+
+  // -------------------------------------------------------------
   // Email Config & Registration Approval Queue
   // -------------------------------------------------------------
   const handleSaveEmailConfig = async (e: React.FormEvent) => {
@@ -1588,6 +1871,7 @@ export const AdminPortalView: React.FC = () => {
           { key: 'patients', label: 'Patients & Guardians', icon: Users, count: patientsList.length },
           { key: 'screeners', label: 'Screening Tests Engine', icon: Activity, count: assessmentsList.length },
           { key: 'therapies', label: 'Therapy Master', icon: Brain, count: therapiesList.length },
+          { key: 'lab-tests', label: 'Medical Lab Tests', icon: FlaskConical, count: labTestsList.length },
           { key: 'email-approvals', label: 'Approvals & Email Config', icon: Mail, badge: pendingRegistrations.length },
           { key: 'revenue', label: 'Revenue Sharing & Schemes', icon: CreditCard, count: revenueRules.length + schemesList.length },
           { key: 'visibility', label: 'Feature & Payment Visibility Controls', icon: Eye },
@@ -3703,6 +3987,228 @@ export const AdminPortalView: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB: CLINICAL LABORATORY / MEDICAL TESTS MASTER                */}
+      {/* ============================================================== */}
+      {activeTab === 'lab-tests' && (
+        <div className="space-y-6 animate-in fade-in">
+          <div className="rounded-3xl bg-[#09234B] border-b-4 border-[#186AAB] text-white p-6 sm:p-8 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#186AAB] px-3 py-1 text-xs font-bold text-white">
+                <FlaskConical className="w-3.5 h-3.5 text-white" /> Clinical Diagnostics Catalog &amp; Fee Sharing
+              </span>
+              <h2 className="text-xl sm:text-2xl font-black text-white">
+                Medical &amp; Clinical Laboratory Tests ({labTestsList.length})
+              </h2>
+              <p className="text-xs text-white/85 leading-relaxed">
+                Define clinical pathology &amp; biochemistry tests, normal/negative reference ranges, test prices (₹), and payment sharing percentages across <strong>Doctors</strong>, <strong>Diagnostic Clinic / Lab</strong>, <strong>Hospital</strong>, and <strong>Platform Fee</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openAddLabTest}
+              className="flex items-center gap-2 rounded-xl bg-white text-[#09234B] hover:bg-blue-50 px-5 py-3 text-sm font-black shadow-md transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4 text-[#186AAB]" />
+              <span>Add Medical Lab Test</span>
+            </button>
+          </div>
+
+          {labTestsLoadError && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 flex items-center justify-between gap-4 text-xs font-semibold text-rose-800">
+              <span>{labTestsLoadError}</span>
+              <button
+                type="button"
+                onClick={loadAllAdminData}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700 cursor-pointer"
+              >
+                Retry Load
+              </button>
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-3.5">Test Code &amp; Name</th>
+                    <th className="px-4 py-3.5">Dept / Sample</th>
+                    <th className="px-4 py-3.5">Reference Ranges (Normal / Negative)</th>
+                    <th className="px-4 py-3.5">Price (₹)</th>
+                    <th className="px-4 py-3.5">Payment Sharing Split</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {labTestsList.map((test) => {
+                    const docAmt = Math.round((test.priceInr * test.doctorSharePercent) / 100);
+                    const labAmt = Math.round((test.priceInr * test.clinicLabSharePercent) / 100);
+                    const hospAmt = Math.round((test.priceInr * test.hospitalSharePercent) / 100);
+                    const platAmt = Math.round((test.priceInr * test.platformFeePercent) / 100);
+                    return (
+                      <tr key={test.id} className={`hover:bg-slate-50/70 ${!test.isActive ? 'opacity-60' : ''}`}>
+                        <td className="px-5 py-4 max-w-xs">
+                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#186AAB] border border-blue-200">
+                            {test.testCode}
+                          </span>
+                          <div className="font-bold text-slate-900 mt-1">{test.name}</div>
+                          {test.description && <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{test.description}</div>}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-[10px]">
+                            {test.department}
+                          </span>
+                          <div className="text-[11px] text-slate-600 mt-1">{test.sampleType}</div>
+                          <div className="text-[10px] text-slate-400">TAT: {test.turnaroundTime}</div>
+                        </td>
+                        <td className="px-4 py-4 space-y-1 max-w-xs">
+                          {(test.parameters || []).slice(0, 3).map((p) => (
+                            <div key={p.id} className="text-[11px] text-slate-700">
+                              <strong>{p.parameterName}:</strong>{' '}
+                              {p.resultType === 'Qualitative' ? (
+                                <span className="font-bold text-emerald-700">{p.expectedNegativeValue || 'Negative'}</span>
+                              ) : (
+                                <span className="font-mono text-[#09234B]">
+                                  {p.normalMin ?? '—'}–{p.normalMax ?? '—'} {p.unit}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                          {(test.parameters?.length || 0) > 3 && (
+                            <div className="text-[10px] font-semibold text-[#186AAB]">
+                              +{test.parameters.length - 3} more parameters
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-4 font-mono font-black text-sm text-[#09234B]">
+                          ₹{test.priceInr.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-4 py-4 space-y-0.5 text-[10px]">
+                          <div>Dr: <strong>{test.doctorSharePercent}%</strong> (₹{docAmt}) &bull; Clinic/Lab: <strong>{test.clinicLabSharePercent}%</strong> (₹{labAmt})</div>
+                          <div>Hospital: <strong>{test.hospitalSharePercent}%</strong> (₹{hospAmt}) &bull; Platform: <strong>{test.platformFeePercent}%</strong> (₹{platAmt})</div>
+                        </td>
+                        <td className="px-4 py-4">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLabTestActive(test)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${
+                              test.isActive
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {test.isActive ? 'Active' : 'Paused'}
+                          </button>
+                        </td>
+                        <td className="px-5 py-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditLabTest(test)}
+                              className="p-2 rounded-lg bg-blue-50 text-[#186AAB] hover:bg-blue-100 cursor-pointer"
+                              title="Edit test, ranges & payment split"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLabTest(test)}
+                              className="p-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              title="Delete lab test"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Clinical Lab Technician Login Accounts */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Clinical Laboratory Login Accounts ({labUsersList.length})</h3>
+                <p className="text-xs text-slate-500">Lab technicians sign in with these credentials to access the Clinical Lab Portal, collect samples, and publish lab results.</p>
+              </div>
+              <button
+                type="button"
+                onClick={openAddLabUser}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#186AAB] hover:bg-[#13548a] text-white px-4 py-2 text-xs font-bold shadow-xs transition cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Clinical Lab Login
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-3">Lab Name / Staff</th>
+                    <th className="px-4 py-3">Login Email (Username)</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {labUsersList.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3 font-bold text-slate-900">{u.displayName}</td>
+                      <td className="px-4 py-3 font-mono text-[#186AAB] font-bold">{u.email}</td>
+                      <td className="px-4 py-3 font-mono text-slate-600">{u.phoneNumber || '—'}</td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLabUserActive(u)}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${
+                            u.isEnabled ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {u.isEnabled ? 'Active' : 'Disabled'}
+                        </button>
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditLabUser(u)}
+                            className="p-1.5 rounded-lg bg-blue-50 text-[#186AAB] hover:bg-blue-100 cursor-pointer"
+                            title="Edit Lab login & reset password"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLabUser(u)}
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="Delete Lab login"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {labUsersList.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-6 text-center text-slate-400">
+                        Default seeded login: <strong className="font-mono text-slate-700">lab@phonedetox.org</strong> (refresh or add custom lab accounts above).
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -5977,6 +6483,418 @@ export const AdminPortalView: React.FC = () => {
                     {savingTherapy ? 'Saving...' : 'Save Therapy Module'}
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: ADD / EDIT MEDICAL LABORATORY TEST & RANGES */}
+      {/* ============================================================== */}
+      {isLabTestModalOpen && editingLabTest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingLabTest.id ? `Edit Medical Test: ${editingLabTest.testCode}` : 'Add Clinical Laboratory Test'}
+                </h3>
+                <p className="text-xs text-slate-500">Define clinical test price, normal/negative ranges, and Doctor / Clinic-Lab / Hospital / Platform payment shares.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLabTestModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {labTestSaveError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {labTestSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveLabTest} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Test Code *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., LAB-CBC-01"
+                    value={editingLabTest.testCode || ''}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, testCode: e.target.value.toUpperCase() })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold uppercase"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-700 block mb-1">Laboratory Test Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., Complete Blood Count (CBC)"
+                    value={editingLabTest.name || ''}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, name: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Department</label>
+                  <input
+                    type="text"
+                    value={editingLabTest.department || ''}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, department: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    placeholder="Biochemistry"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Sample Type</label>
+                  <input
+                    type="text"
+                    value={editingLabTest.sampleType || ''}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, sampleType: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    placeholder="Serum / Whole Blood"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Turnaround Time</label>
+                  <input
+                    type="text"
+                    value={editingLabTest.turnaroundTime || ''}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, turnaroundTime: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    placeholder="Same Day"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Test Price (₹ INR) *</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    required
+                    value={editingLabTest.priceInr ?? 0}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, priceInr: parseFloat(e.target.value) || 0 })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-black text-[#09234B]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Clinical Indication / Description</label>
+                <input
+                  type="text"
+                  value={editingLabTest.description || ''}
+                  onChange={e => setEditingLabTest({ ...editingLabTest, description: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  placeholder="Purpose and psychiatric/addiction clinical relevance..."
+                />
+              </div>
+
+              {/* Payment Sharing Split */}
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-slate-900">Payment Sharing Split (%) — Test Fee: ₹{Number(editingLabTest.priceInr || 0).toLocaleString('en-IN')}</span>
+                  <span className="font-mono font-bold text-[#186AAB]">
+                    Total: {((editingLabTest.doctorSharePercent || 0) + (editingLabTest.clinicLabSharePercent || 0) + (editingLabTest.hospitalSharePercent || 0) + (editingLabTest.platformFeePercent || 0)).toFixed(1)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Doctor Share (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingLabTest.doctorSharePercent ?? 15}
+                      onChange={e => setEditingLabTest({ ...editingLabTest, doctorSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Clinic / Lab (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingLabTest.clinicLabSharePercent ?? 55}
+                      onChange={e => setEditingLabTest({ ...editingLabTest, clinicLabSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Hospital (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingLabTest.hospitalSharePercent ?? 20}
+                      onChange={e => setEditingLabTest({ ...editingLabTest, hospitalSharePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Platform Fee (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={editingLabTest.platformFeePercent ?? 10}
+                      onChange={e => setEditingLabTest({ ...editingLabTest, platformFeePercent: parseFloat(e.target.value) || 0 })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Parameters & Normal / Negative Reference Ranges */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="font-black text-slate-900">Test Parameters &amp; Reference Ranges ({editingLabTest.parameters?.length || 0})</span>
+                    <p className="text-[11px] text-slate-500">Define numeric normal ranges (Min–Max + Unit) or Qualitative expected value (e.g., Negative).</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addLabParameterRow}
+                    className="px-3 py-1.5 rounded-lg bg-[#186AAB] text-white font-bold text-[11px] cursor-pointer flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Parameter
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {(editingLabTest.parameters || []).map((param, idx) => (
+                    <div key={param.id || idx} className="rounded-xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-3">
+                        <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Parameter Name *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g., Hemoglobin"
+                          value={param.parameterName}
+                          onChange={e => updateLabParameterRow(idx, { parameterName: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Type</label>
+                        <select
+                          value={param.resultType}
+                          onChange={e => updateLabParameterRow(idx, { resultType: e.target.value as LabResultType })}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold"
+                        >
+                          <option value="NumericRange">Numeric Range</option>
+                          <option value="Qualitative">Qualitative (Negative)</option>
+                        </select>
+                      </div>
+                      {param.resultType === 'Qualitative' ? (
+                        <div className="sm:col-span-6">
+                          <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Expected Normal Result</label>
+                          <input
+                            type="text"
+                            value={param.expectedNegativeValue || 'Negative'}
+                            onChange={e => updateLabParameterRow(idx, { expectedNegativeValue: e.target.value, unit: 'Qualitative' })}
+                            placeholder="Negative / Non-Reactive"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold text-emerald-700"
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="sm:col-span-2">
+                            <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Unit</label>
+                            <input
+                              type="text"
+                              value={param.unit || ''}
+                              onChange={e => updateLabParameterRow(idx, { unit: e.target.value })}
+                              placeholder="g/dL"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Normal Min</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={param.normalMin ?? ''}
+                              onChange={e => updateLabParameterRow(idx, { normalMin: e.target.value === '' ? null : parseFloat(e.target.value) })}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Normal Max</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={param.normalMax ?? ''}
+                              onChange={e => updateLabParameterRow(idx, { normalMax: e.target.value === '' ? null : parseFloat(e.target.value) })}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono"
+                            />
+                          </div>
+                        </>
+                      )}
+                      <div className="sm:col-span-1 text-right">
+                        {(editingLabTest.parameters?.length || 0) > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeLabParameterRow(idx)}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="Remove parameter"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingLabTest.isActive !== false}
+                    onChange={e => setEditingLabTest({ ...editingLabTest, isActive: e.target.checked })}
+                    className="rounded text-[#186AAB] h-4 w-4"
+                  />
+                  <span className="font-semibold text-slate-700">Active for Doctor Ordering</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsLabTestModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingLabTest}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingLabTest ? 'Saving...' : 'Save Medical Lab Test'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: ADD / EDIT CLINICAL LAB LOGIN USER */}
+      {/* ============================================================== */}
+      {isLabUserModalOpen && editingLabUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingLabUser.id ? 'Edit Clinical Lab Account' : 'Create Clinical Lab Login'}
+                </h3>
+                <p className="text-xs text-slate-500">Grants access to the NABL Clinical Lab Workstation &amp; Result Entry Portal.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLabUserModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            {labUserSaveError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                {labUserSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveLabUser} className="space-y-4 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Lab / Technician Display Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Central Pathology Diagnostics"
+                  value={editingLabUser.displayName || ''}
+                  onChange={e => setEditingLabUser({ ...editingLabUser, displayName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Login Email (Username) *</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="lab.tech@phonedetox.org"
+                  value={editingLabUser.email || ''}
+                  onChange={e => setEditingLabUser({ ...editingLabUser, email: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  {editingLabUser.id ? 'Reset Password (leave blank to keep existing)' : 'Initial Password *'}
+                </label>
+                <input
+                  type="text"
+                  required={!editingLabUser.id}
+                  value={editingLabUser.id ? (editingLabUser.newPassword || '') : (editingLabUser.password || '')}
+                  onChange={e =>
+                    setEditingLabUser(
+                      editingLabUser.id
+                        ? { ...editingLabUser, newPassword: e.target.value }
+                        : { ...editingLabUser, password: e.target.value }
+                    )
+                  }
+                  placeholder={editingLabUser.id ? 'Optional new password (min 6 chars)' : 'Secret123!'}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Contact Phone</label>
+                <input
+                  type="text"
+                  value={editingLabUser.phoneNumber || ''}
+                  onChange={e => setEditingLabUser({ ...editingLabUser, phoneNumber: e.target.value })}
+                  placeholder="+91 98..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <button
+                  type="button"
+                  onClick={() => setIsLabUserModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingLabUser}
+                  className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#155b93] shadow-md cursor-pointer disabled:opacity-60"
+                >
+                  {savingLabUser ? 'Saving...' : 'Save Lab Account'}
+                </button>
               </div>
             </form>
           </div>

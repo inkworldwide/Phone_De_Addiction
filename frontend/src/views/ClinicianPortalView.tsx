@@ -5,8 +5,13 @@ import {
   normalizeDoctorName,
   prescribeScreeningsForConsultation,
   prescribeTherapiesForConsultation,
+  prescribeLabTestsForConsultation,
   removePrescribedScreening,
   removePrescribedTherapy,
+  removePrescribedLabTest,
+  recordLabTestResults,
+  evaluateLabParameterFlag,
+  mergeServerLabOrdersIntoConsultations,
   saveConsultationPrescription,
   subscribeWorkflowStore,
   updateConsultationSoapNote
@@ -17,8 +22,10 @@ import {
   Appointment,
   AssessmentMeta,
   CBTModule,
+  MedicalLabTest,
   ClinicalConsultationRecord,
   PrescribedScreeningItem,
+  PrescribedLabTestItem,
   MedicalPrescription,
   ClinicalDischargeSummary,
   PrescriptionMedication
@@ -43,13 +50,16 @@ import {
   Zap,
   ClipboardList,
   CreditCard,
-  Brain
+  Brain,
+  FlaskConical,
+  Printer
 } from 'lucide-react';
 import { ClinicalScreeningDetailModal, ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
+import { LabSummaryReportModal } from '../components/LabSummaryReportModal';
 
 const FALLBACK_THERAPIES: CBTModule[] = [
   {
@@ -394,6 +404,16 @@ export const ClinicianPortalView: React.FC<Props> = ({
   const [selectedTherapyCodes, setSelectedTherapyCodes] = useState<string[]>(['URGE_SURF']);
   const [therapyNote, setTherapyNote] = useState('');
 
+  // Clinical Laboratory / Medical Tests catalog & modal state
+  const [availableLabTests, setAvailableLabTests] = useState<MedicalLabTest[]>([]);
+  const [selectedLabCodes, setSelectedLabCodes] = useState<string[]>([]);
+  const [labOrderNote, setLabOrderNote] = useState('');
+  const [activeLabEntryOrder, setActiveLabEntryOrder] = useState<PrescribedLabTestItem | null>(null);
+  const [labResultDrafts, setLabResultDrafts] = useState<Record<string, { observedValue: string; observedText: string }>>({});
+  const [labImpressionDraft, setLabImpressionDraft] = useState('');
+  const [labReportTargets, setLabReportTargets] = useState<PrescribedLabTestItem[]>([]);
+  const [isLabReportOpen, setIsLabReportOpen] = useState(false);
+
   useEffect(() => {
     const refreshCases = () => {
       const updated = getClinicianConsultations(session || null, matchedOwnPractitioner?.id);
@@ -425,6 +445,22 @@ export const ClinicianPortalView: React.FC<Props> = ({
       .catch(() => {
         // Fallback already populated
       });
+    api
+      .getActiveLabTests()
+      .then((list) => {
+        if (Array.isArray(list)) {
+          setAvailableLabTests(list);
+        }
+      })
+      .catch(() => {});
+    api
+      .getLabOrders()
+      .then((orders) => {
+        if (Array.isArray(orders)) {
+          mergeServerLabOrdersIntoConsultations(orders);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const activeCase = patientCases.find((c) => c.id === selectedPatientId) || patientCases[0];
@@ -596,6 +632,119 @@ export const ClinicianPortalView: React.FC<Props> = ({
     if (!activeCase) return;
     removePrescribedTherapy(activeCase.consultationId, therapyItemId);
     showToast('Removed therapy module from consultation.');
+  };
+
+  // Clinical Laboratory / Medical Tests Ordering & Result Entry Handlers
+  const toggleLabTestSelection = (code: string) => {
+    setSelectedLabCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
+  const handleOrderLabTests = () => {
+    if (!activeCase) return;
+    if (selectedLabCodes.length === 0) {
+      showToast('Select at least one clinical laboratory test to order.', 'warning');
+      return;
+    }
+
+    const existing = new Set((activeCase.prescribedLabTests || []).map((l) => l.testCode));
+    const testsToAdd = availableLabTests.filter(
+      (t) => selectedLabCodes.includes(t.testCode) && !existing.has(t.testCode)
+    );
+    if (testsToAdd.length === 0) {
+      showToast('All selected medical lab tests are already ordered for this consultation.', 'info');
+      return;
+    }
+
+    const updatedCons = prescribeLabTestsForConsultation({
+      consultationId: activeCase.consultationId,
+      labTests: testsToAdd,
+      doctorName: session?.displayName || activeCase.doctorName,
+      doctorSpecialty: activeCase.doctorSpecialty,
+      clinicalNotes: labOrderNote
+    });
+
+    if (updatedCons?.prescribedLabTests) {
+      const addedCodes = new Set(testsToAdd.map((t) => t.testCode));
+      const newOrderPayloads = updatedCons.prescribedLabTests
+        .filter((l) => addedCodes.has(l.testCode))
+        .map((l) => ({
+          ...l,
+          patientUserId: activeCase.patientUserId || '',
+          patientName: activeCase.patientName,
+          patientId: activeCase.patientId,
+          patientEmail: activeCase.patientEmail,
+          patientAge: activeCase.patientAge,
+          patientGender: activeCase.patientGender,
+          orderedByDoctorUserId: session?.userId || activeCase.doctorUserId || ''
+        }));
+      api.createLabOrders(newOrderPayloads).catch(() => {});
+    }
+
+    setLabOrderNote('');
+    setSelectedLabCodes([]);
+    showToast(`Ordered ${testsToAdd.length} clinical laboratory test(s) for ${activeCase.patientName}. Sent to Clinical Lab.`);
+  };
+
+  const handleRemoveLabOrder = (labOrderId: string) => {
+    if (!activeCase) return;
+    removePrescribedLabTest(activeCase.consultationId, labOrderId);
+    api.deleteLabOrder(labOrderId).catch(() => {});
+    showToast('Removed medical laboratory test order.');
+  };
+
+  const openLabResultEntry = (order: PrescribedLabTestItem) => {
+    const drafts: Record<string, { observedValue: string; observedText: string }> = {};
+    (order.results || []).forEach((r) => {
+      drafts[r.parameterId] = {
+        observedValue: r.observedValue !== null && r.observedValue !== undefined ? String(r.observedValue) : '',
+        observedText: r.observedText || (r.resultType === 'Qualitative' ? (r.expectedNegativeValue || 'Negative') : '')
+      };
+    });
+    setLabResultDrafts(drafts);
+    setLabImpressionDraft(order.pathologistImpression || '');
+    setActiveLabEntryOrder(order);
+  };
+
+  const handleSaveLabResults = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCase || !activeLabEntryOrder) return;
+
+    const payloadResults = (activeLabEntryOrder.results || []).map((r) => {
+      const d = labResultDrafts[r.parameterId] || { observedValue: '', observedText: '' };
+      if (r.resultType === 'Qualitative') {
+        return { parameterId: r.parameterId, observedText: d.observedText || 'Negative' };
+      }
+      const numVal = d.observedValue.trim() === '' ? null : parseFloat(d.observedValue);
+      return { parameterId: r.parameterId, observedValue: Number.isNaN(numVal as number) ? null : numVal };
+    });
+
+    recordLabTestResults({
+      consultationId: activeCase.consultationId,
+      labOrderId: activeLabEntryOrder.id,
+      results: payloadResults,
+      pathologistImpression: labImpressionDraft
+    });
+    api
+      .recordLabOrderResults(activeLabEntryOrder.id, {
+        results: payloadResults.map((p) => ({
+          parameterId: p.parameterId,
+          observedValue: (p as any).observedValue ?? null,
+          observedText: (p as any).observedText ?? ''
+        })),
+        pathologistImpression: labImpressionDraft
+      })
+      .catch(() => {});
+
+    setActiveLabEntryOrder(null);
+    showToast(`Lab results saved & evaluated for ${activeCase.patientName}. Summary Report ready.`);
+  };
+
+  const openLabSummaryReport = (items: PrescribedLabTestItem[]) => {
+    if (!items || items.length === 0) return;
+    setLabReportTargets(items);
+    setIsLabReportOpen(true);
   };
 
   // Medicine handlers
@@ -1640,6 +1789,211 @@ export const ClinicianPortalView: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* STEP 1B: CLINICAL LABORATORY / MEDICAL TESTS ORDERING & SUMMARY REPORTS */}
+            <div
+              id="lab-test-prescriber"
+              className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#186AAB] flex items-center justify-center font-bold">
+                    <FlaskConical className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 font-['Raleway']">
+                      Medical &amp; Clinical Laboratory Tests (Blood, Endocrinology, Toxicology)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Order pathology/biochemistry panels with normal &amp; negative reference ranges, record values, and generate Summary Reports.
+                    </p>
+                  </div>
+                </div>
+                {(activeCase.prescribedLabTests || []).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openLabSummaryReport(activeCase.prescribedLabTests || [])}
+                    className="px-3.5 py-2 rounded-xl bg-[#09234B] hover:bg-[#123972] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#E5B54A]" />
+                    <span>Full Lab Summary Report ({activeCase.prescribedLabTests?.length})</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Lab Test Multi-Select Box */}
+              <div className="rounded-2xl bg-blue-50/45 border border-blue-200/70 p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Select Medical / Clinical Lab Tests to Order:
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#186AAB]">
+                    Prices &amp; Doctor/Clinic/Hospital/Platform Shares Configured by Admin
+                  </span>
+                </div>
+
+                {availableLabTests.length === 0 ? (
+                  <div className="text-xs text-slate-500 p-3 bg-white rounded-xl border border-slate-200">
+                    Loading clinical laboratory catalog...
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {availableLabTests.map((lab) => {
+                      const alreadyOrdered = (activeCase.prescribedLabTests || []).some(
+                        (l) => l.testCode === lab.testCode
+                      );
+                      const isChecked = selectedLabCodes.includes(lab.testCode);
+                      return (
+                        <label
+                          key={lab.id}
+                          className={`p-3 rounded-xl border flex items-start gap-2.5 transition text-xs cursor-pointer ${
+                            alreadyOrdered
+                              ? 'bg-slate-50 border-slate-200 opacity-65'
+                              : isChecked
+                              ? 'bg-white border-[#186AAB] ring-2 ring-[#186AAB]/20'
+                              : 'bg-white border-slate-200 hover:border-blue-300'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={alreadyOrdered}
+                            checked={alreadyOrdered || isChecked}
+                            onChange={() => toggleLabTestSelection(lab.testCode)}
+                            className="mt-0.5 rounded text-[#186AAB] h-4 w-4 cursor-pointer"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="font-mono text-[11px] text-[#186AAB]">{lab.testCode}</strong>
+                              <span className="font-mono font-black text-slate-900">₹{lab.priceInr.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="font-bold text-slate-900">{lab.name}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {lab.department} &bull; {lab.sampleType} &bull; {(lab.parameters || []).length} analyte(s)
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              Split: Dr {lab.doctorSharePercent}% · Lab {lab.clinicLabSharePercent}% · Hosp {lab.hospitalSharePercent}% · Plat {lab.platformFeePercent}%
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Optional clinical indication (e.g., Rule out Vitamin D/Thyroid fatigue or Rx hepatic safety baseline)"
+                    value={labOrderNote}
+                    onChange={(e) => setLabOrderNote(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-300 p-2.5 text-xs bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#186AAB]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleOrderLabTests}
+                    className="px-5 py-2.5 rounded-xl bg-[#186AAB] hover:bg-[#13548a] text-white font-bold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Order Selected Lab Tests</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Ordered Lab Tests Table */}
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <FlaskConical className="w-4 h-4 text-[#186AAB]" />
+                  <span>
+                    Ordered Medical Lab Tests for {activeCase.consultationId} ({(activeCase.prescribedLabTests || []).length})
+                  </span>
+                </h4>
+
+                {(activeCase.prescribedLabTests || []).length > 0 ? (
+                  <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">Medical Lab Test</th>
+                          <th className="py-2.5 px-3">Fee (₹)</th>
+                          <th className="py-2.5 px-3">Status / Flag</th>
+                          <th className="py-2.5 px-3">Normal / Negative Summary</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(activeCase.prescribedLabTests || []).map((lab) => {
+                          const isDone = lab.status === 'Completed';
+                          return (
+                            <tr key={lab.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-3">
+                                <strong className="text-slate-900 font-bold block">{lab.testName}</strong>
+                                <span className="text-[10px] font-mono text-[#186AAB]">{lab.testCode}</span>
+                                <span className="text-[10px] text-slate-400 ml-1.5">{lab.sampleType}</span>
+                              </td>
+                              <td className="py-3 px-3 font-mono font-bold text-[#09234B]">
+                                ₹{lab.priceInr.toLocaleString('en-IN')}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                                  lab.overallSummaryFlag === 'Critical Alert'
+                                    ? 'bg-rose-600 text-white border-rose-700'
+                                    : lab.overallSummaryFlag === 'Abnormal / Review Required'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : isDone
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}>
+                                  {lab.overallSummaryFlag || (isDone ? 'Evaluated' : 'Sample Pending')}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 max-w-xs text-[11px] text-slate-600">
+                                {isDone ? (
+                                  <span className="line-clamp-2">{lab.pathologistImpression || `${lab.results.length} analytes evaluated`}</span>
+                                ) : (
+                                  <span className="text-slate-400 italic">Awaiting lab numeric / qualitative entry</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openLabResultEntry(lab)}
+                                    className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#186AAB] font-bold text-[11px] cursor-pointer"
+                                  >
+                                    {isDone ? 'Update Results' : 'Enter Results'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openLabSummaryReport([lab])}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Report
+                                  </button>
+                                  {!isDone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveLabOrder(lab.id)}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                      title="Cancel lab test order"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                    <strong>No Medical Lab Tests Ordered Yet:</strong> Select blood, endocrine, or toxicology panels above when medical rule-out or pharmacotherapy baseline labs are indicated.
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* SOAP Clinical Documentation Console */}
             <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2231,6 +2585,147 @@ export const ClinicianPortalView: React.FC<Props> = ({
         appointment={rescheduleTarget}
         rescheduledByLabel="Doctor"
         onSuccess={() => showToast('Appointment slot rescheduled successfully.')}
+      />
+
+      {/* Enter / Update Clinical Laboratory Results Modal */}
+      {activeLabEntryOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  Record Lab Results: {activeLabEntryOrder.testName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {activeLabEntryOrder.testCode} &bull; {activeLabEntryOrder.sampleType} &bull; Auto-flags against Normal &amp; Negative reference ranges
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLabEntryOrder(null)}
+                className="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveLabResults} className="space-y-4 text-xs">
+              <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
+                {(activeLabEntryOrder.results || []).map((param) => {
+                  const draft = labResultDrafts[param.parameterId] || { observedValue: '', observedText: '' };
+                  const numParsed = draft.observedValue.trim() === '' ? null : parseFloat(draft.observedValue);
+                  const liveFlag = evaluateLabParameterFlag(
+                    {
+                      resultType: param.resultType,
+                      normalMin: param.normalMin,
+                      normalMax: param.normalMax,
+                      expectedNegativeValue: param.expectedNegativeValue || 'Negative',
+                      criticalLow: param.criticalLow,
+                      criticalHigh: param.criticalHigh
+                    },
+                    numParsed,
+                    draft.observedText
+                  );
+                  return (
+                    <div key={param.parameterId} className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <strong className="text-slate-900 block">{param.parameterName}</strong>
+                        <span className="text-[11px] text-slate-500">
+                          Reference:{' '}
+                          {param.resultType === 'Qualitative'
+                            ? `Expected ${param.expectedNegativeValue || 'Negative'}`
+                            : `${param.normalMin ?? '—'} – ${param.normalMax ?? '—'} ${param.unit}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {param.resultType === 'Qualitative' ? (
+                          <select
+                            value={draft.observedText || 'Negative'}
+                            onChange={(e) =>
+                              setLabResultDrafts((prev) => ({
+                                ...prev,
+                                [param.parameterId]: { ...draft, observedText: e.target.value }
+                              }))
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-900"
+                          >
+                            <option value="Negative">Negative</option>
+                            <option value="Non-Reactive">Non-Reactive</option>
+                            <option value="Positive">Positive</option>
+                            <option value="Borderline / Reactive">Borderline / Reactive</option>
+                          </select>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="Value"
+                              value={draft.observedValue}
+                              onChange={(e) =>
+                                setLabResultDrafts((prev) => ({
+                                  ...prev,
+                                  [param.parameterId]: { ...draft, observedValue: e.target.value }
+                                }))
+                              }
+                              className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold text-slate-900"
+                            />
+                            <span className="text-[11px] text-slate-500 font-medium">{param.unit}</span>
+                          </div>
+                        )}
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                          liveFlag === 'Normal' || liveFlag === 'Negative'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : liveFlag === 'Critical' || liveFlag === 'Positive'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : liveFlag === 'Pending'
+                            ? 'bg-slate-100 text-slate-500 border-slate-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}>
+                          {liveFlag}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Pathologist / Clinician Summary Impression</label>
+                <textarea
+                  rows={2}
+                  value={labImpressionDraft}
+                  onChange={(e) => setLabImpressionDraft(e.target.value)}
+                  placeholder="Enter clinical interpretation and correlation notes..."
+                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <button
+                  type="button"
+                  onClick={() => setActiveLabEntryOrder(null)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#186AAB] text-white font-bold hover:bg-[#13548a] shadow-md cursor-pointer"
+                >
+                  Save Results &amp; Flag Ranges
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Clinical Laboratory Summary Report Modal */}
+      <LabSummaryReportModal
+        isOpen={isLabReportOpen}
+        onClose={() => setIsLabReportOpen(false)}
+        consultation={activeCase || null}
+        labTests={labReportTargets}
       />
     </div>
   );

@@ -2,8 +2,13 @@ import {
   AssessmentResult,
   ClinicalConsultationRecord,
   ConsultationWorkflowStatus,
+  LabResultFlag,
   MedicalInvoice,
+  MedicalLabParameter,
+  MedicalLabTest,
   MedicalPrescription,
+  PrescribedLabTestItem,
+  PrescribedLabTestParameterResult,
   PrescribedScreeningItem,
   PrescribedScreeningRating,
   PrescribedTherapyItem,
@@ -73,6 +78,88 @@ const SEEDED_CONSULTATIONS: ClinicalConsultationRecord[] = [
           { questionCode: 'SAS-08', selectedValue: 5, scaleMax: 6 },
           { questionCode: 'SAS-09', selectedValue: 6, scaleMax: 6 },
           { questionCode: 'SAS-10', selectedValue: 4, scaleMax: 6 }
+        ]
+      }
+    ],
+    prescribedLabTests: [
+      {
+        id: 'lab-aditya-vitd',
+        consultationId: 'CONS-2026-881',
+        labTestId: '33333333-3333-3333-3333-333333333302',
+        testCode: 'LAB-VITD-02',
+        testName: '25-OH Vitamin D & Vitamin B12 Panel',
+        department: 'Biochemistry',
+        sampleType: 'Serum (Fasting Preferred)',
+        turnaroundTime: 'Same Day (8 Hours)',
+        priceInr: 1200,
+        doctorSharePercent: 15,
+        clinicLabSharePercent: 55,
+        hospitalSharePercent: 20,
+        platformFeePercent: 10,
+        orderedByDoctorName: 'Dr. Ananya Sharma',
+        orderedByDoctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
+        orderedAt: '2026-11-28T10:50:00Z',
+        clinicalNotes: 'Rule out nutritional deficiency contributing to morning cognitive fog & sleep fatigue.',
+        status: 'Completed',
+        completedAt: '2026-11-28T16:15:00Z',
+        labReportNumber: 'LAB-RPT-2026-8811',
+        overallSummaryFlag: 'Abnormal / Review Required',
+        pathologistImpression: 'Vitamin D insufficient (18.4 ng/mL, low vs 30-100 ng/mL range); Vitamin B12 within normal reference interval.',
+        results: [
+          {
+            parameterId: 'p-vitd',
+            parameterCode: 'VITD',
+            parameterName: '25-Hydroxy Vitamin D',
+            resultType: 'NumericRange',
+            unit: 'ng/mL',
+            normalMin: 30,
+            normalMax: 100,
+            criticalLow: 10,
+            observedValue: 18.4,
+            flag: 'Low'
+          },
+          {
+            parameterId: 'p-b12',
+            parameterCode: 'B12',
+            parameterName: 'Serum Vitamin B12',
+            resultType: 'NumericRange',
+            unit: 'pg/mL',
+            normalMin: 211,
+            normalMax: 911,
+            criticalLow: 120,
+            observedValue: 412,
+            flag: 'Normal'
+          }
+        ]
+      },
+      {
+        id: 'lab-aditya-utox',
+        consultationId: 'CONS-2026-881',
+        labTestId: '33333333-3333-3333-3333-333333333306',
+        testCode: 'LAB-UTOX-06',
+        testName: 'Urine Toxicology & Nicotine Co-Dependency Screen',
+        department: 'Toxicology',
+        sampleType: 'Spot Urine Sample',
+        turnaroundTime: '2 Hours (Rapid CLIA)',
+        priceInr: 950,
+        doctorSharePercent: 15,
+        clinicLabSharePercent: 55,
+        hospitalSharePercent: 20,
+        platformFeePercent: 10,
+        orderedByDoctorName: 'Dr. Ananya Sharma',
+        orderedByDoctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
+        orderedAt: '2026-11-28T10:50:00Z',
+        clinicalNotes: 'Baseline substance exclusion screen.',
+        status: 'Completed',
+        completedAt: '2026-11-28T13:10:00Z',
+        labReportNumber: 'LAB-RPT-2026-8812',
+        overallSummaryFlag: 'Normal / Negative',
+        pathologistImpression: 'All screened nicotine, stimulant, cannabinoid, and benzodiazepine analytes are Negative.',
+        results: [
+          { parameterId: 'p-cot', parameterCode: 'COT', parameterName: 'Nicotine / Cotinine Screen', resultType: 'Qualitative', unit: 'Qualitative', expectedNegativeValue: 'Negative', observedText: 'Negative', flag: 'Negative' },
+          { parameterId: 'p-amp', parameterCode: 'AMP', parameterName: 'Amphetamines / Stimulants', resultType: 'Qualitative', unit: 'Qualitative', expectedNegativeValue: 'Negative', observedText: 'Negative', flag: 'Negative' },
+          { parameterId: 'p-thc', parameterCode: 'THC', parameterName: 'Cannabinoids (THC)', resultType: 'Qualitative', unit: 'Qualitative', expectedNegativeValue: 'Negative', observedText: 'Negative', flag: 'Negative' },
+          { parameterId: 'p-bzo', parameterCode: 'BZO', parameterName: 'Benzodiazepines', resultType: 'Qualitative', unit: 'Qualitative', expectedNegativeValue: 'Negative', observedText: 'Negative', flag: 'Negative' }
         ]
       }
     ],
@@ -384,7 +471,13 @@ export function getAllConsultations(): ClinicalConsultationRecord[] {
   }
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEEDED_CONSULTATIONS;
+    if (!Array.isArray(parsed) || parsed.length === 0) return SEEDED_CONSULTATIONS;
+    return parsed.map((rec: ClinicalConsultationRecord) => {
+      if (rec.id === 'cons-aditya-881' && (!rec.prescribedLabTests || rec.prescribedLabTests.length === 0)) {
+        return { ...rec, prescribedLabTests: SEEDED_CONSULTATIONS[0].prescribedLabTests };
+      }
+      return rec;
+    });
   } catch {
     return SEEDED_CONSULTATIONS;
   }
@@ -917,4 +1010,229 @@ export function recordPrescribedTherapyCompletion(params: {
 
   saveAllConsultations(updatedList);
   return updatedRecord;
+}
+
+
+// -------------------------------------------------------------
+// CLINICAL LABORATORY / MEDICAL TESTS WORKFLOW HELPERS
+// -------------------------------------------------------------
+export function evaluateLabParameterFlag(
+  param: Pick<MedicalLabParameter, 'resultType' | 'normalMin' | 'normalMax' | 'expectedNegativeValue' | 'criticalLow' | 'criticalHigh'>,
+  observedValue?: number | null,
+  observedText?: string
+): LabResultFlag {
+  if (param.resultType === 'Qualitative') {
+    const txt = (observedText || '').trim();
+    if (!txt) return 'Pending';
+    const expected = (param.expectedNegativeValue || 'Negative').trim().toLowerCase();
+    return txt.toLowerCase() === expected || txt.toLowerCase() === 'negative' || txt.toLowerCase() === 'normal' || txt.toLowerCase() === 'non-reactive'
+      ? 'Negative'
+      : 'Positive';
+  }
+
+  if (observedValue === null || observedValue === undefined || Number.isNaN(Number(observedValue))) {
+    return 'Pending';
+  }
+  const num = Number(observedValue);
+  if (param.criticalLow !== null && param.criticalLow !== undefined && num < param.criticalLow) return 'Critical';
+  if (param.criticalHigh !== null && param.criticalHigh !== undefined && num > param.criticalHigh) return 'Critical';
+  if (param.normalMin !== null && param.normalMin !== undefined && num < param.normalMin) return 'Low';
+  if (param.normalMax !== null && param.normalMax !== undefined && num > param.normalMax) return 'High';
+  return 'Normal';
+}
+
+export function prescribeLabTestsForConsultation(params: {
+  consultationId: string;
+  labTests: MedicalLabTest[];
+  doctorName?: string;
+  doctorSpecialty?: string;
+  clinicalNotes?: string;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+    const existing = rec.prescribedLabTests || [];
+    const existingCodes = new Set(existing.map((l) => l.testCode));
+
+    const newlyAdded: PrescribedLabTestItem[] = params.labTests
+      .filter((t) => !existingCodes.has(t.testCode))
+      .map((t, idx) => ({
+        id: `lab-${rec.consultationId}-${t.testCode}-${Date.now()}-${idx}`,
+        consultationId: rec.consultationId,
+        labTestId: t.id,
+        testCode: t.testCode,
+        testName: t.name,
+        department: t.department,
+        sampleType: t.sampleType,
+        turnaroundTime: t.turnaroundTime,
+        priceInr: t.priceInr,
+        doctorSharePercent: t.doctorSharePercent,
+        clinicLabSharePercent: t.clinicLabSharePercent,
+        hospitalSharePercent: t.hospitalSharePercent,
+        platformFeePercent: t.platformFeePercent,
+        orderedByDoctorName: params.doctorName || rec.doctorName,
+        orderedByDoctorSpecialty: params.doctorSpecialty || rec.doctorSpecialty,
+        orderedAt: new Date().toISOString(),
+        clinicalNotes: params.clinicalNotes?.trim() || undefined,
+        status: 'Pending',
+        results: (t.parameters || []).map((p) => ({
+          parameterId: p.id,
+          parameterCode: p.parameterCode,
+          parameterName: p.parameterName,
+          resultType: p.resultType,
+          unit: p.unit,
+          normalMin: p.normalMin ?? null,
+          normalMax: p.normalMax ?? null,
+          expectedNegativeValue: p.expectedNegativeValue || 'Negative',
+          criticalLow: p.criticalLow ?? null,
+          criticalHigh: p.criticalHigh ?? null,
+          observedValue: null,
+          observedText: '',
+          flag: 'Pending'
+        }))
+      }));
+
+    if (newlyAdded.length === 0) {
+      updatedRecord = rec;
+      return rec;
+    }
+
+    updatedRecord = {
+      ...rec,
+      prescribedLabTests: [...existing, ...newlyAdded]
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function removePrescribedLabTest(
+  consultationId: string,
+  labOrderId: string
+): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== consultationId && rec.consultationId !== consultationId) return rec;
+    const filtered = (rec.prescribedLabTests || []).filter((l) => l.id !== labOrderId);
+    updatedRecord = {
+      ...rec,
+      prescribedLabTests: filtered
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function recordLabTestResults(params: {
+  consultationId: string;
+  labOrderId: string;
+  results: Array<{
+    parameterId: string;
+    observedValue?: number | null;
+    observedText?: string;
+  }>;
+  pathologistImpression?: string;
+}): ClinicalConsultationRecord | null {
+  const all = getAllConsultations();
+  let updatedRecord: ClinicalConsultationRecord | null = null;
+
+  const updatedList = all.map((rec) => {
+    if (rec.id !== params.consultationId && rec.consultationId !== params.consultationId) return rec;
+    const updatedLabs = (rec.prescribedLabTests || []).map((lab) => {
+      if (lab.id !== params.labOrderId) return lab;
+
+      const evaluatedResults: PrescribedLabTestParameterResult[] = (lab.results || []).map((r) => {
+        const entry = params.results.find((x) => x.parameterId === r.parameterId);
+        const obsVal = entry ? entry.observedValue : r.observedValue;
+        const obsTxt = entry ? entry.observedText : r.observedText;
+        const flag = evaluateLabParameterFlag(
+          {
+            resultType: r.resultType,
+            normalMin: r.normalMin,
+            normalMax: r.normalMax,
+            expectedNegativeValue: r.expectedNegativeValue || 'Negative',
+            criticalLow: r.criticalLow,
+            criticalHigh: r.criticalHigh
+          },
+          obsVal,
+          obsTxt
+        );
+        return {
+          ...r,
+          observedValue: obsVal ?? null,
+          observedText: obsTxt || '',
+          flag
+        };
+      });
+
+      const hasCritical = evaluatedResults.some((r) => r.flag === 'Critical');
+      const hasAbnormal = evaluatedResults.some((r) => r.flag === 'Low' || r.flag === 'High' || r.flag === 'Positive');
+      const overallSummaryFlag: PrescribedLabTestItem['overallSummaryFlag'] = hasCritical
+        ? 'Critical Alert'
+        : hasAbnormal
+        ? 'Abnormal / Review Required'
+        : 'Normal / Negative';
+
+      return {
+        ...lab,
+        status: 'Completed' as const,
+        completedAt: new Date().toISOString(),
+        labReportNumber: lab.labReportNumber || `LAB-RPT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        overallSummaryFlag,
+        pathologistImpression: params.pathologistImpression?.trim() || lab.pathologistImpression,
+        results: evaluatedResults
+      };
+    });
+
+    updatedRecord = {
+      ...rec,
+      prescribedLabTests: updatedLabs
+    };
+    return updatedRecord;
+  });
+
+  saveAllConsultations(updatedList);
+  return updatedRecord;
+}
+
+export function mergeServerLabOrdersIntoConsultations(serverOrders: PrescribedLabTestItem[]): void {
+  if (!Array.isArray(serverOrders) || serverOrders.length === 0) return;
+  const all = getAllConsultations();
+  let changed = false;
+
+  const updated = all.map((rec) => {
+    const matching = serverOrders.filter(
+      (o) => o.consultationId && o.consultationId.toLowerCase() === rec.consultationId.toLowerCase()
+    );
+    if (matching.length === 0) return rec;
+
+    const currentLabs = rec.prescribedLabTests || [];
+    const byKey = new Map<string, PrescribedLabTestItem>();
+    currentLabs.forEach((l) => byKey.set(l.testCode, l));
+    matching.forEach((srv) => {
+      const existing = byKey.get(srv.testCode);
+      // Prefer server record if completed or sample collected, or if missing locally
+      if (!existing || srv.status === 'Completed' || srv.status === 'Sample Collected' || existing.id === srv.id) {
+        byKey.set(srv.testCode, srv);
+      }
+    });
+    const merged = Array.from(byKey.values());
+    if (JSON.stringify(merged) !== JSON.stringify(currentLabs)) {
+      changed = true;
+      return { ...rec, prescribedLabTests: merged };
+    }
+    return rec;
+  });
+
+  if (changed) {
+    saveAllConsultations(updated);
+  }
 }

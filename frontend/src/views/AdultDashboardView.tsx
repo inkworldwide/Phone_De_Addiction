@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
-import { getPatientConsultations, subscribeWorkflowStore } from '../api/clinicalWorkflowStore';
-import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription, PrescribedTherapyItem } from '../types';
-import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download, Brain, Stethoscope } from 'lucide-react';
+import { getPatientConsultations, subscribeWorkflowStore, mergeServerLabOrdersIntoConsultations } from '../api/clinicalWorkflowStore';
+import { UserSession, CBTModule, Appointment, ClinicalConsultationRecord, MedicalPrescription, PrescribedTherapyItem, PrescribedLabTestItem } from '../types';
+import { Waves, Timer, Sparkles, Award, Calendar, Video, Clock, ArrowRight, CheckCircle2, Moon, Smartphone, ChevronRight, ClipboardList, Pill, Eye, Download, Brain, Stethoscope, FlaskConical, Printer } from 'lucide-react';
 import { PrescriptionModal } from '../components/PrescriptionModal';
 import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
 import { TherapySessionModal } from '../components/TherapySessionModal';
+import { LabSummaryReportModal } from '../components/LabSummaryReportModal';
 import { downloadPrescriptionPdf } from '../utils/printDocument';
 
 interface Props {
@@ -37,6 +38,11 @@ export const AdultDashboardView: React.FC<Props> = ({
   const [activeRx, setActiveRx] = useState<MedicalPrescription | null>(null);
   const [rxModalOpen, setRxModalOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget | null>(null);
+  const [labReportModalState, setLabReportModalState] = useState<{
+    open: boolean;
+    consultation: ClinicalConsultationRecord | null;
+    labTests: PrescribedLabTestItem[];
+  }>({ open: false, consultation: null, labTests: [] });
 
   // Daily Check-In Form State
   const [totalMins, setTotalMins] = useState(85);
@@ -67,6 +73,9 @@ export const AdultDashboardView: React.FC<Props> = ({
       setCbtModules(cbt);
       setAppointments(appts);
       setAssessmentsHistory(history);
+      api.getLabOrders().then((orders) => {
+        if (Array.isArray(orders)) mergeServerLabOrdersIntoConsultations(orders);
+      }).catch(() => {});
     } catch (err) {
       console.error('Error loading dashboard data:', err);
     }
@@ -367,6 +376,64 @@ export const AdultDashboardView: React.FC<Props> = ({
                                   Start Therapy &rarr;
                                 </button>
                               )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {cons.prescribedLabTests && cons.prescribedLabTests.length > 0 && (
+                      <div className="rounded-xl bg-blue-50/60 border border-blue-200 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[#09234B] text-[11px] flex items-center gap-1.5">
+                            <FlaskConical className="w-3.5 h-3.5 text-[#186AAB]" />
+                            Ordered Medical &amp; Clinical Laboratory Tests ({cons.prescribedLabTests.length})
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLabReportModalState({
+                                open: true,
+                                consultation: cons,
+                                labTests: cons.prescribedLabTests || []
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#09234B] hover:bg-[#123972] text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3 text-[#E5B54A]" />
+                            <span>Summary Report</span>
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {cons.prescribedLabTests.map((lab) => (
+                            <div key={lab.id} className="rounded-lg bg-white border border-blue-100 p-2.5 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <strong className="text-slate-900 block truncate">{lab.testName}</strong>
+                                <span className="text-[10px] text-slate-500">
+                                  {lab.testCode} &bull; ₹{lab.priceInr.toLocaleString('en-IN')} &bull; {lab.sampleType}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLabReportModalState({
+                                    open: true,
+                                    consultation: cons,
+                                    labTests: [lab]
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg font-bold text-[10px] border cursor-pointer shrink-0 ${
+                                  lab.overallSummaryFlag === 'Critical Alert'
+                                    ? 'bg-rose-600 text-white border-rose-700'
+                                    : lab.overallSummaryFlag === 'Abnormal / Review Required'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : lab.status === 'Completed'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {lab.status === 'Completed' ? (lab.overallSummaryFlag || 'View Report') : 'Sample Pending'}
+                              </button>
                             </div>
                           ))}
                         </div>
@@ -685,6 +752,13 @@ export const AdultDashboardView: React.FC<Props> = ({
           setTimeout(() => setTherapyBannerToast(null), 5000);
           loadDashboardData();
         }}
+      />
+
+      <LabSummaryReportModal
+        isOpen={labReportModalState.open}
+        onClose={() => setLabReportModalState({ open: false, consultation: null, labTests: [] })}
+        consultation={labReportModalState.consultation}
+        labTests={labReportModalState.labTests}
       />
     </div>
   );

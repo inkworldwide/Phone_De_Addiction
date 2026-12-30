@@ -543,5 +543,41 @@ public static class DbSeeder
             await context.CBTModules.AddRangeAsync(modules);
             await context.SaveChangesAsync();
         }
+
+        // Idempotently ensure ClinicalLab Role & default Laboratory Technician account exist
+        var labRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == "ClinicalLab");
+        if (labRole == null)
+        {
+            labRole = new Role
+            {
+                Name = "ClinicalLab",
+                Description = "Clinical Pathology & Diagnostics Laboratory Technician for sample collection and lab result entry"
+            };
+            await context.Roles.AddAsync(labRole);
+            await context.SaveChangesAsync();
+        }
+
+        if (!await context.Users.AnyAsync(u => u.Email.ToLower() == "lab@phonedetox.org"))
+        {
+            var labUser = new User
+            {
+                Email = "lab@phonedetox.org",
+                PhoneNumber = "+919811100999",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("Secret123!"),
+                Cohort = UserCohort.Staff,
+                Status = AccountStatus.Active,
+                IsEmailVerified = true,
+                Profile = new UserProfile
+                {
+                    FirstName = "NABL Clinical",
+                    LastName = "Diagnostics Lab",
+                    DisplayName = "Clinical Lab Technician",
+                    DailyScreenQuotaMinutes = 120
+                }
+            };
+            labUser.UserRoles.Add(new UserRole { RoleId = labRole.Id });
+            await context.Users.AddAsync(labUser);
+            await context.SaveChangesAsync();
+        }
     }
 }

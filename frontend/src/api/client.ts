@@ -194,7 +194,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
 
   if (!res.ok || (body && body.success === false)) {
-    const errorMsg = body?.errors?.[0] || body?.message || (res.status === 401 ? 'Invalid email or password.' : `Request failed with status ${res.status}`);
+    const fallbackMsg =
+      res.status === 401
+        ? endpoint.startsWith('/auth/login')
+          ? 'Invalid email or password.'
+          : '401 Unauthorized — Your session has expired. Please Sign Out and Sign In again.'
+        : res.status === 403
+        ? '403 Forbidden — Insufficient permissions to access this endpoint.'
+        : `Request failed with status ${res.status}`;
+    const errorMsg = body?.errors?.[0] || body?.message || fallbackMsg;
     throw new Error(errorMsg);
   }
 
@@ -574,6 +582,58 @@ export const api = {
     }),
   deletePatientSchemeApprovalAdmin: (id: string) =>
     request<any>(`/admin/scheme-approvals/${id}`, { method: 'DELETE' }),
+
+  // Clinical Laboratory / Medical Tests Master
+  getActiveLabTests: () => request<any[]>('/lab-tests'),
+  getAllLabTestsAdmin: () => request<any[]>('/admin/lab-tests/all'),
+  createLabTestAdmin: (data: any) =>
+    request<any>('/admin/lab-tests', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateLabTestAdmin: (id: string, data: any) =>
+    request<any>(`/admin/lab-tests/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteLabTestAdmin: (id: string) =>
+    request<any>(`/admin/lab-tests/${id}`, { method: 'DELETE' }),
+
+  // Clinical Lab Orders & Result Processing (Doctor -> Clinical Lab -> Patient)
+  getLabOrders: (consultationId?: string) =>
+    request<any[]>(`/lab-tests/orders${consultationId ? `?consultationId=${encodeURIComponent(consultationId)}` : ''}`),
+  createLabOrders: (orders: any[]) =>
+    request<any[]>('/lab-tests/orders', {
+      method: 'POST',
+      body: JSON.stringify(orders)
+    }),
+  updateLabOrderStatus: (id: string, status: string, specimenBarcode?: string) =>
+    request<any>(`/lab-tests/orders/${encodeURIComponent(id)}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status, specimenBarcode })
+    }),
+  recordLabOrderResults: (id: string, data: { results: any[]; pathologistImpression?: string; specimenBarcode?: string }) =>
+    request<any>(`/lab-tests/orders/${encodeURIComponent(id)}/results`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteLabOrder: (id: string) =>
+    request<any>(`/lab-tests/orders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Clinical Lab Login Users Management (Admin)
+  getAllLabUsersAdmin: () => request<any[]>('/admin/lab-users'),
+  createLabUserAdmin: (data: any) =>
+    request<any>('/admin/lab-users', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateLabUserAdmin: (id: string, data: any) =>
+    request<any>(`/admin/lab-users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteLabUserAdmin: (id: string) =>
+    request<any>(`/admin/lab-users/${id}`, { method: 'DELETE' }),
 
   // Content Management System (CMS)
   getCmsContent: () => request<any>('/cms/content'),

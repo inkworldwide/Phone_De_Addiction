@@ -523,9 +523,11 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
   const [revenueRules, setRevenueRules] = useState<RevenueShareRule[]>([]);
 
   // User Role Resolution
+  const isClinicalLab = session?.roles?.some(r => r === 'ClinicalLab');
   const isAdmin =
-    session?.roles?.some(r => r === 'SuperAdmin' || r === 'SuperAdministrator') ||
-    session?.cohort === 'Staff';
+    !isClinicalLab &&
+    (session?.roles?.some(r => r === 'SuperAdmin' || r === 'SuperAdministrator') ||
+      session?.cohort === 'Staff');
   const isDoctor =
     !isAdmin &&
     (session?.roles?.some(r => r === 'Psychologist' || r === 'Psychiatrist' || r === 'BehavioralCoach') ||
@@ -601,6 +603,7 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
             : 'In Progress',
         workflowStatus: wc.workflowStatus,
         prescribedScreenings: wc.prescribedScreenings,
+        prescribedLabTests: wc.prescribedLabTests || [],
         isLiveWorkflow: true,
         invoiceNumber: wc.invoiceNumber,
         transactionId: wc.transactionReference,
@@ -647,6 +650,7 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                 : r.status,
             workflowStatus: matchedWc.workflowStatus,
             prescribedScreenings: matchedWc.prescribedScreenings,
+            prescribedLabTests: matchedWc.prescribedLabTests || r.prescribedLabTests || [],
             isLiveWorkflow: true,
             prescription: matchedWc.prescription || r.prescription,
             dischargeSummary: matchedWc.dischargeSummary || r.dischargeSummary,
@@ -820,10 +824,43 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
     };
   })();
 
-  const combinedDoctorsPayout = Math.round((revenueBreakdown.byStakeholder.Doctor + schemeReimbursementBreakdown.doctorPayout) * 100) / 100;
-  const combinedHospitalPayout = Math.round((revenueBreakdown.byStakeholder.Hospital + schemeReimbursementBreakdown.hospitalPayout) * 100) / 100;
-  const combinedDiagnosticPayout = Math.round((revenueBreakdown.byStakeholder.DiagnosticCentre + schemeReimbursementBreakdown.diagnosticCentrePayout) * 100) / 100;
-  const combinedPlatformPayout = Math.round((revenueBreakdown.byStakeholder.PlatformFee + schemeReimbursementBreakdown.platformFeePayout) * 100) / 100;
+  // Clinical Laboratory Tests Specific Payment Sharing Breakdown
+  const labTestsRevenueBreakdown = (() => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    let totalLabFee = 0;
+    let doctorPayout = 0;
+    let clinicLabPayout = 0;
+    let hospitalPayout = 0;
+    let platformFeePayout = 0;
+    let testCount = 0;
+
+    for (const r of paidScopedRecords) {
+      for (const lab of r.prescribedLabTests || []) {
+        const fee = Number(lab.priceInr) || 0;
+        if (fee <= 0) continue;
+        testCount += 1;
+        totalLabFee += fee;
+        doctorPayout += (fee * (lab.doctorSharePercent || 0)) / 100;
+        clinicLabPayout += (fee * (lab.clinicLabSharePercent || 0)) / 100;
+        hospitalPayout += (fee * (lab.hospitalSharePercent || 0)) / 100;
+        platformFeePayout += (fee * (lab.platformFeePercent || 0)) / 100;
+      }
+    }
+
+    return {
+      testCount,
+      totalLabFee: round2(totalLabFee),
+      doctorPayout: round2(doctorPayout),
+      clinicLabPayout: round2(clinicLabPayout),
+      hospitalPayout: round2(hospitalPayout),
+      platformFeePayout: round2(platformFeePayout)
+    };
+  })();
+
+  const combinedDoctorsPayout = Math.round((revenueBreakdown.byStakeholder.Doctor + schemeReimbursementBreakdown.doctorPayout + labTestsRevenueBreakdown.doctorPayout) * 100) / 100;
+  const combinedHospitalPayout = Math.round((revenueBreakdown.byStakeholder.Hospital + schemeReimbursementBreakdown.hospitalPayout + labTestsRevenueBreakdown.hospitalPayout) * 100) / 100;
+  const combinedDiagnosticPayout = Math.round((revenueBreakdown.byStakeholder.DiagnosticCentre + schemeReimbursementBreakdown.diagnosticCentrePayout + labTestsRevenueBreakdown.clinicLabPayout) * 100) / 100;
+  const combinedPlatformPayout = Math.round((revenueBreakdown.byStakeholder.PlatformFee + schemeReimbursementBreakdown.platformFeePayout + labTestsRevenueBreakdown.platformFeePayout) * 100) / 100;
   const combinedTotalAllocated = Math.round((combinedDoctorsPayout + combinedHospitalPayout + combinedDiagnosticPayout + combinedPlatformPayout) * 100) / 100;
 
   return (
@@ -999,6 +1036,9 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
             </div>
             <div className="text-xs font-semibold text-slate-500">
               Active Rules: <strong className="text-[#09234B]">{revenueBreakdown.lineItems.length}</strong> · Patient Paid: <strong className="font-mono text-[#09234B]">₹{revenueBreakdown.grossTotal.toLocaleString('en-IN')}</strong>
+              {labTestsRevenueBreakdown.totalLabFee > 0 && (
+                <> · Medical Lab Tests ({labTestsRevenueBreakdown.testCount}): <strong className="font-mono text-[#186AAB]">₹{labTestsRevenueBreakdown.totalLabFee.toLocaleString('en-IN')}</strong></>
+              )}
               {schemeReimbursementBreakdown.totalSponsorCovered > 0 && (
                 <> · Govt / NGO Sponsor Pool: <strong className="font-mono text-emerald-700">₹{schemeReimbursementBreakdown.totalSponsorCovered.toLocaleString('en-IN')}</strong></>
               )}
@@ -1031,6 +1071,9 @@ export const PaymentAppointmentsDashboardView: React.FC<Props> = ({
                   <div className="text-lg font-black font-mono text-[#09234B] mt-0.5">
                     ₹{combinedDiagnosticPayout.toLocaleString('en-IN')}
                   </div>
+                  {labTestsRevenueBreakdown.clinicLabPayout > 0 && (
+                    <div className="text-[10px] text-[#186AAB] font-semibold">Incl. ₹{labTestsRevenueBreakdown.clinicLabPayout.toLocaleString('en-IN')} Clinical Lab Tests</div>
+                  )}
                   {schemeReimbursementBreakdown.diagnosticCentrePayout > 0 && (
                     <div className="text-[10px] text-emerald-700 font-semibold">Incl. ₹{schemeReimbursementBreakdown.diagnosticCentrePayout.toLocaleString('en-IN')} Scheme</div>
                   )}
