@@ -1,7 +1,9 @@
 using System.Net;
-using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text.Json;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
 
 namespace PhoneDeAddiction.WebAPI.Services;
 
@@ -329,26 +331,30 @@ public static class EmailOtpService
     {
         try
         {
+            var port = s.SmtpPort > 0 ? s.SmtpPort : 587;
             var username = string.IsNullOrWhiteSpace(s.SmtpUsername) ? s.FromEmail : s.SmtpUsername;
-            using var client = new SmtpClient(s.SmtpHost, s.SmtpPort > 0 ? s.SmtpPort : 587)
-            {
-                EnableSsl = s.EnableSsl,
-                DeliveryMethod = SmtpDeliveryMethod.Network,
-                UseDefaultCredentials = false,
-                Credentials = new NetworkCredential(username, s.SmtpPassword),
-                Timeout = 15000
-            };
+            var displayName = string.IsNullOrWhiteSpace(s.FromName) ? "PhoneDeAddict Clinic" : s.FromName;
 
-            using var msg = new MailMessage
-            {
-                From = new MailAddress(s.FromEmail, string.IsNullOrWhiteSpace(s.FromName) ? "PhoneDeAddict Clinic" : s.FromName),
-                Subject = subject,
-                Body = htmlBody,
-                IsBodyHtml = true
-            };
-            msg.To.Add(toEmail);
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(displayName, s.FromEmail));
+            message.To.Add(MailboxAddress.Parse(toEmail));
+            message.Subject = subject;
+            message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
 
-            await client.SendMailAsync(msg);
+            var socketOptions = !s.EnableSsl
+                ? SecureSocketOptions.None
+                : port == 465
+                    ? SecureSocketOptions.SslOnConnect
+                    : SecureSocketOptions.StartTls;
+
+            using var client = new SmtpClient { Timeout = 15000 };
+            await client.ConnectAsync(s.SmtpHost, port, socketOptions);
+            if (!string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(s.SmtpPassword))
+            {
+                await client.AuthenticateAsync(username, s.SmtpPassword);
+            }
+            await client.SendAsync(message);
+            await client.DisconnectAsync(true);
             return (true, null);
         }
         catch (Exception ex)
