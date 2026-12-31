@@ -44,6 +44,7 @@ import {
   downloadScreeningReportPdf,
   printElementDocument
 } from '../utils/printDocument';
+import { normalizeRxMedication } from '../utils/prescriptionUtils';
 
 interface Props {
   session?: UserSession | null;
@@ -1016,30 +1017,35 @@ export const AssessmentEngineView: React.FC<Props> = ({
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {cons.prescription.medications.map((med, mIdx) => (
-                            <div
-                              key={`${cons.id}-rx-med-${mIdx}`}
-                              className="rounded-xl bg-white border border-slate-200 p-3.5 space-y-1 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <strong className="text-[#09234B] font-bold">
-                                  {mIdx + 1}. {med.name}
-                                </strong>
-                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 font-mono font-bold text-[10px] border border-indigo-200">
-                                  {med.dosage}
-                                </span>
-                              </div>
-                              <p className="text-slate-600">
-                                <strong>Schedule:</strong> {med.frequency} &bull; <strong>Duration:</strong>{' '}
-                                {med.duration}
-                              </p>
-                              {med.instructions && (
-                                <p className="text-[11px] text-slate-500">
-                                  <strong>Instructions:</strong> {med.instructions}
+                          {cons.prescription.medications.map((rawMed, mIdx) => {
+                            const med = normalizeRxMedication(rawMed);
+                            return (
+                              <div
+                                key={`${cons.id}-rx-med-${mIdx}`}
+                                className="rounded-xl bg-white border border-slate-200 p-3.5 space-y-1.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <strong className="text-[#09234B] font-bold uppercase">
+                                    {mIdx + 1}. {med.name}
+                                  </strong>
+                                  <span className="px-2 py-0.5 rounded-md bg-[#EAF3FC] text-[#1672B9] font-bold text-[10px] border border-[#1672B9]/20">
+                                    {med.medType} &bull; Qty {med.totalQty}
+                                  </span>
+                                </div>
+                                <p className="text-slate-700 font-semibold">
+                                  <span className="font-mono font-bold text-[#09234B]">
+                                    M:{med.morningDose} · A:{med.afternoonDose} · E:{med.eveningDose} · N:{med.nightDose}
+                                  </span>{' '}
+                                  &bull; <strong>{med.foodTiming}</strong> &bull; {med.duration}
                                 </p>
-                              )}
-                            </div>
-                          ))}
+                                {med.instructions && med.instructions.toLowerCase() !== med.foodTiming.toLowerCase() && (
+                                  <p className="text-[11px] text-slate-500">
+                                    <strong>Instructions:</strong> {med.instructions}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
 
                         {cons.prescription.digitalTherapeutics.length > 0 && (

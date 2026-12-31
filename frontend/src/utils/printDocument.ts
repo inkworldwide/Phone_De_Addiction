@@ -5,6 +5,7 @@ import {
   MedicalPrescription
 } from '../types';
 import { ScreeningReportData } from '../components/ClinicalScreeningDetailModal';
+import { normalizeRxMedication } from './prescriptionUtils';
 
 /**
  * Prints a specific DOM element cleanly in an isolated A4 iframe
@@ -230,27 +231,36 @@ function createPdfContext(headerTitle: string, headerSubtitle: string, refCode: 
 }
 
 export function downloadPrescriptionPdf(rx: MedicalPrescription): void {
+  const hospitalTitle = rx.doctorHospitalClinic || 'PhoneDeAddict Digital Behavioral Health Hospital';
   const ctx = createPdfContext(
-    'Official Medical E-Prescription (Rx)',
-    'Tele-MANAS Triage Network (14416)  |  HIPAA & DPDP Act 2023 Compliant',
+    sanitizePdfText(hospitalTitle),
+    sanitizePdfText(
+      `${rx.hospitalAddress || '#76/C, Indiranagar Wellness Block, Bengaluru'}  |  ${rx.hospitalPhone || '(011) 14416 / 988'}`
+    ),
     `Rx #${rx.rxNumber}`
   );
 
   ctx.addKeyValueRow([
     ['Patient Name', rx.patientName],
-    ['Age / Gender', `${rx.patientAge} Yrs / ${rx.patientGender || 'Adult'}`],
+    ['Age / Sex', `${rx.patientAge} Yrs / ${rx.patientGender || 'Adult'}`],
     ['Patient ID', rx.patientId],
-    ['Date of Issue', rx.date]
+    ['Date', rx.date]
   ]);
 
   ctx.addKeyValueRow([
-    ['Prescribing Doctor', rx.doctorName],
+    ['Doctor Name', rx.doctorName],
     ['Specialty', rx.doctorSpecialty],
     ['Reg. License No.', rx.doctorLicense],
     ['Consultation Ref', rx.appointmentId]
   ]);
 
-  ctx.addSectionTitle('Primary Clinical Diagnosis & ICD-10');
+  if (rx.chiefComplaints) {
+    ctx.addSectionTitle('Chief Complaints');
+    ctx.addWrappedLine(rx.chiefComplaints, 9, false);
+    ctx.setY(ctx.getY() + 1);
+  }
+
+  ctx.addSectionTitle('Diagnosis');
   ctx.addWrappedLine(
     rx.clinicalDiagnosis ||
       'ICD-10 F63.89 Compulsive Smartphone Dependency; G47.20 Circadian Rhythm Sleep Disorder',
@@ -259,23 +269,114 @@ export function downloadPrescriptionPdf(rx: MedicalPrescription): void {
   );
   ctx.setY(ctx.getY() + 2);
 
-  ctx.addSectionTitle(`Prescribed Medications (${rx.medications?.length || 0})`);
-  if (rx.medications && rx.medications.length > 0) {
-    rx.medications.forEach((m, idx) => {
-      ctx.addWrappedLine(
-        `${idx + 1}. ${m.name}  —  ${m.dosage}  |  ${m.frequency}  |  Duration: ${m.duration}`,
-        9.5,
-        true
-      );
-      ctx.addWrappedLine(
-        `Timing: ${m.timing}  |  Instructions: ${m.instructions}`,
-        8.5,
-        false,
-        4
-      );
+  const meds = (rx.medications || []).map(normalizeRxMedication);
+  ctx.addSectionTitle(`Prescription (Rx) - ${meds.length} Medicine(s)`);
+
+  if (meds.length > 0) {
+    const doc = ctx.doc;
+    const x0 = ctx.margin;
+    const cols = [
+      { label: 'S.No', w: 11, align: 'center' as const },
+      { label: 'Medicine Name', w: 72, align: 'left' as const },
+      { label: 'Type of Med', w: 23, align: 'center' as const },
+      { label: 'M', w: 10, align: 'center' as const },
+      { label: 'A', w: 10, align: 'center' as const },
+      { label: 'E', w: 10, align: 'center' as const },
+      { label: 'N', w: 10, align: 'center' as const },
+      { label: 'Duration', w: 22, align: 'center' as const },
+      { label: 'Qty', w: 14, align: 'center' as const }
+    ];
+
+    const drawTableHeader = () => {
+      ctx.ensureSpace(10);
+      const y = ctx.getY();
+      doc.setFillColor(220, 232, 245);
+      doc.rect(x0, y, ctx.contentWidth, 7.5, 'F');
+      doc.setDrawColor(180, 196, 214);
+      doc.rect(x0, y, ctx.contentWidth, 7.5, 'S');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(9, 35, 75);
+      let cx = x0;
+      cols.forEach((col) => {
+        const tx = col.align === 'center' ? cx + col.w / 2 : cx + 2;
+        doc.text(col.label, tx, y + 5, { align: col.align === 'center' ? 'center' : 'left' });
+        cx += col.w;
+      });
+      ctx.setY(y + 7.5);
+    };
+
+    drawTableHeader();
+
+    meds.forEach((m, idx) => {
+      const nameLines = doc.splitTextToSize(sanitizePdfText(m.name).toUpperCase(), cols[1].w - 4);
+      const foodText = m.instructions && m.instructions.toLowerCase() !== m.foodTiming.toLowerCase()
+        ? `${m.foodTiming} - ${m.instructions}`
+        : m.foodTiming;
+      const subLines = doc.splitTextToSize(sanitizePdfText(foodText), cols[1].w - 4);
+      const rowH = Math.max(10, nameLines.length * 4 + subLines.length * 3.5 + 3.5);
+
+      if (ctx.getY() + rowH > doc.internal.pageSize.getHeight() - 22) {
+        doc.addPage();
+        ctx.setY(16);
+        drawTableHeader();
+      }
+
+      const ry = ctx.getY();
+      doc.setDrawColor(215, 224, 234);
+      doc.rect(x0, ry, ctx.contentWidth, rowH, 'S');
+
+      let cx = x0;
+      cols.forEach((col, cIdx) => {
+        if (cIdx > 0) doc.line(cx, ry, cx, ry + rowH);
+        cx += col.w;
+      });
+
+      doc.setTextColor(15, 23, 42);
+      cx = x0;
+      // S.No
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.text(String(idx + 1), cx + cols[0].w / 2, ry + 5.5, { align: 'center' });
+      cx += cols[0].w;
+
+      // Medicine Name + Before/After food
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(9, 35, 75);
+      doc.text(nameLines, cx + 2, ry + 4.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(subLines, cx + 2, ry + 4.5 + nameLines.length * 4);
+      cx += cols[1].w;
+
+      // Type, M, A, E, N, Duration, Qty
+      const cells = [
+        sanitizePdfText(m.medType),
+        sanitizePdfText(m.morningDose),
+        sanitizePdfText(m.afternoonDose),
+        sanitizePdfText(m.eveningDose),
+        sanitizePdfText(m.nightDose),
+        sanitizePdfText(m.duration),
+        sanitizePdfText(m.totalQty)
+      ];
+      cells.forEach((val, vIdx) => {
+        const col = cols[vIdx + 2];
+        doc.setFont('helvetica', vIdx === 0 ? 'normal' : 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(val || '-', cx + col.w / 2, ry + 5.5, { align: 'center' });
+        cx += col.w;
+      });
+
+      ctx.setY(ry + rowH);
     });
+
+    ctx.setY(ctx.getY() + 3);
+    ctx.addWrappedLine('M = Morning  -  A = Afternoon  -  E = Evening  -  N = Night', 8, true);
   } else {
-    ctx.addWrappedLine('No oral pharmacological medications indicated.', 9, false);
+    ctx.addWrappedLine('No pharmacological medications indicated.', 9, false);
   }
 
   if (rx.digitalTherapeutics && rx.digitalTherapeutics.length > 0) {
@@ -291,12 +392,12 @@ export function downloadPrescriptionPdf(rx: MedicalPrescription): void {
     ctx.setY(ctx.getY() + 2);
     ctx.addSectionTitle('General Clinical Directives');
     rx.generalAdvice.forEach((adv) => {
-      ctx.addWrappedLine(`• ${adv}`, 8.8, false, 2);
+      ctx.addWrappedLine(`- ${adv}`, 8.8, false, 2);
     });
   }
 
   ctx.setY(ctx.getY() + 2);
-  ctx.addWrappedLine(`Next Follow-Up: ${rx.nextFollowUp || '14 Days from issue date'}`, 9.5, true);
+  ctx.addWrappedLine(`Next Review: ${rx.nextFollowUp || 'After 2 weeks (14 Days)'}`, 9.5, true);
   ctx.addFooter(rx.digitalSignature || `SIG_${rx.doctorLicense}`);
 
   const safeName = `${rx.rxNumber}_${rx.patientName}`.replace(/[^a-zA-Z0-9_-]+/g, '_');

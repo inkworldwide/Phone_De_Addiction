@@ -60,6 +60,13 @@ import { DischargeSummaryModal } from '../components/DischargeSummaryModal';
 import { DoctorScheduleModal } from '../components/DoctorScheduleModal';
 import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal';
 import { LabSummaryReportModal } from '../components/LabSummaryReportModal';
+import {
+  MED_TYPE_OPTIONS,
+  FOOD_TIMING_OPTIONS,
+  calculateTotalQuantity,
+  formatDoseGridSummary,
+  normalizeRxMedication
+} from '../utils/prescriptionUtils';
 
 const FALLBACK_THERAPIES: CBTModule[] = [
   {
@@ -192,102 +199,186 @@ const FALLBACK_ASSESSMENTS: AssessmentMeta[] = [
 const PRESET_CIRCADIAN: PrescriptionMedication[] = [
   {
     name: 'Melatonin 3mg (Delayed Release)',
+    medType: 'Tablets',
+    morningDose: '0',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '21',
     dosage: '1 Tablet (3mg)',
-    frequency: 'Once daily at bedtime',
+    frequency: 'Night (1)',
     timing: '09:15 PM (45 mins before curfew)',
     duration: '21 Days',
-    instructions: 'Non-habit-forming circadian alignment. Zero smartphone exposure after ingestion.'
+    instructions: 'Zero smartphone exposure after ingestion.'
   },
   {
     name: 'L-Theanine 200mg + Glycine 500mg',
+    medType: 'Capsule',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'Before food',
+    totalQty: '60',
     dosage: '1 Capsule',
-    frequency: 'Once daily in evening',
-    timing: '08:30 PM with dinner',
+    frequency: 'Morning (1) + Night (1)',
+    timing: 'Before meals',
     duration: '30 Days',
-    instructions: 'Mitigates dopamine-seeking urges and promotes restful autonomic calm.'
+    instructions: 'Mitigates dopamine-seeking urges and promotes autonomic calm.'
   }
 ];
 
 const PRESET_ADHD: PrescriptionMedication[] = [
   {
     name: 'Alpha-GPC 300mg + Bacopa Monnieri 250mg',
+    medType: 'Capsule',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '0',
+    foodTiming: 'After food',
+    totalQty: '30',
     dosage: '1 Capsule',
-    frequency: 'Once daily in morning',
+    frequency: 'Morning (1)',
     timing: '09:00 AM after breakfast',
     duration: '30 Days',
-    instructions: 'Cognitive neurotransmitter focus support to counteract impulse doomscrolling.'
+    instructions: 'Cognitive focus support to counteract impulse scrolling.'
   },
   {
     name: 'Magnesium Glycinate 400mg',
+    medType: 'Tablets',
+    morningDose: '0',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '21',
     dosage: '1 Tablet',
-    frequency: 'Once daily at night',
+    frequency: 'Night (1)',
     timing: '09:00 PM before sleep',
     duration: '21 Days',
-    instructions: 'Improves slow-wave sleep architecture and restores prefrontal stamina.'
+    instructions: 'Improves slow-wave sleep architecture and restorative rest.'
   }
 ];
 
 const PRESET_ADOLESCENT: PrescriptionMedication[] = [
   {
     name: 'Magnesium L-Threonate 144mg',
+    medType: 'Capsule',
+    morningDose: '0',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '30',
     dosage: '1 Capsule',
-    frequency: 'Once daily after dinner',
-    timing: '08:30 PM',
+    frequency: 'Night (1)',
+    timing: '08:30 PM after dinner',
     duration: '30 Days',
-    instructions: 'Supports synaptic regulation and calms night hyperactivity. Enforce living-room phone dock.'
+    instructions: 'Calms night hyperactivity. Enforce living-room phone dock.'
   },
   {
     name: 'Vitamin D3 2000 IU + K2 100mcg',
+    medType: 'Tablets',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '0',
+    foodTiming: 'After food',
+    totalQty: '60',
     dosage: '1 Tablet',
-    frequency: 'Once daily with breakfast',
-    timing: '08:30 AM',
+    frequency: 'Morning (1)',
+    timing: '08:30 AM after breakfast',
     duration: '60 Days',
-    instructions: 'Counteracts indoor confinement deficiency caused by prolonged screen isolation.'
+    instructions: 'Counteracts indoor deficiency from prolonged screen isolation.'
   }
 ];
 
 const FAST_FORMULARY_ITEMS = [
   {
     name: 'Melatonin 3mg (Delayed Release)',
+    medType: 'Tablets',
+    morningDose: '0',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '21',
     dosage: '1 Tablet (3mg)',
-    frequency: 'Once daily at bedtime',
+    frequency: 'Night (1)',
     duration: '21 Days',
-    instructions: 'Take 45 mins before scheduled curfew (09:15 PM). Zero screen exposure after intake.'
+    instructions: 'Take 45 mins before scheduled curfew.'
   },
   {
     name: 'L-Theanine 200mg',
+    medType: 'Capsule',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'Before food',
+    totalQty: '60',
     dosage: '1 Capsule (200mg)',
-    frequency: 'Once daily in evening',
+    frequency: 'Morning (1) + Night (1)',
     duration: '30 Days',
-    instructions: 'Mitigates dopamine-seeking urges and evening restlessness.'
+    instructions: 'Mitigates dopamine cravings and evening restlessness.'
   },
   {
     name: 'Magnesium Glycinate 400mg',
+    medType: 'Tablets',
+    morningDose: '0',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '30',
     dosage: '1 Tablet (400mg)',
-    frequency: 'Once daily at night (09:00 PM)',
+    frequency: 'Night (1)',
     duration: '30 Days',
-    instructions: 'Promotes deep non-REM restorative sleep architecture and physical relaxation.'
+    instructions: 'Promotes deep restorative sleep.'
   },
   {
     name: 'Alpha-GPC 300mg',
+    medType: 'Capsule',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '0',
+    foodTiming: 'After food',
+    totalQty: '14',
     dosage: '1 Capsule (300mg)',
-    frequency: 'Once daily in morning (09:00 AM)',
+    frequency: 'Morning (1)',
     duration: '14 Days',
-    instructions: 'Counteracts dopamine cravings and executive dysfunction during focus blocks.'
+    instructions: 'Supports sustained focus during deep work blocks.'
   },
   {
     name: 'Ashwagandha KSM-66 300mg',
+    medType: 'Capsule',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '1',
+    foodTiming: 'After food',
+    totalQty: '60',
     dosage: '1 Capsule (300mg)',
-    frequency: 'Twice daily with meals',
+    frequency: 'Morning (1) + Night (1)',
     duration: '30 Days',
-    instructions: 'Clinically reduces cortisol and dopamine burnout stress.'
+    instructions: 'Reduces cortisol and dopamine burnout stress.'
   },
   {
     name: 'Vitamin D3 2000 IU + K2 100mcg',
+    medType: 'Tablets',
+    morningDose: '1',
+    afternoonDose: '0',
+    eveningDose: '0',
+    nightDose: '0',
+    foodTiming: 'After food',
+    totalQty: '60',
     dosage: '1 Tablet',
-    frequency: 'Once daily with breakfast',
+    frequency: 'Morning (1)',
     duration: '60 Days',
-    instructions: 'Counteracts indoor confinement deficiency caused by prolonged screen isolation.'
+    instructions: 'Replenishes deficiency from indoor screen confinement.'
   }
 ];
 
@@ -319,7 +410,10 @@ function buildPrescriptionTemplate(
     doctorName: session?.displayName || c.doctorName,
     doctorSpecialty: c.doctorSpecialty,
     doctorLicense: c.doctorLicense || 'RCI-ND-2024-884',
-    doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Tele-Suite',
+    doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Hospital',
+    hospitalAddress: '#76/C, Indiranagar Wellness Block, Bengaluru - 560038',
+    hospitalPhone: '(011) 14416 / +91 98765 01000',
+    chiefComplaints: c.chiefComplaint,
     clinicalDiagnosis: completedSummary
       ? `ICD-10 F63.89 Behavioral Screen Dependency (${completedSummary})`
       : 'ICD-10 F63.89 Compulsive Smartphone & Screen Dependency; G47.20 Circadian Sleep Phase Delay',
@@ -486,15 +580,38 @@ export const ClinicianPortalView: React.FC<Props> = ({
 
   // Dynamic Editable Prescription Medications for Active Patient
   const [patientMedications, setPatientMedications] = useState<PrescriptionMedication[]>(
-    activeCase?.prescription?.medications || []
+    (activeCase?.prescription?.medications || []).map(normalizeRxMedication)
+  );
+  const [rxHospitalName, setRxHospitalName] = useState(
+    activeCase?.prescription?.doctorHospitalClinic || 'PhoneDeAddict Digital Behavioral Health Hospital'
+  );
+  const [rxChiefComplaints, setRxChiefComplaints] = useState(
+    activeCase?.prescription?.chiefComplaints || activeCase?.chiefComplaint || ''
+  );
+  const [rxDiagnosis, setRxDiagnosis] = useState(
+    activeCase?.prescription?.clinicalDiagnosis || ''
+  );
+  const [rxNextReview, setRxNextReview] = useState(
+    activeCase?.prescription?.nextFollowUp || 'After 2 weeks (14 Days)'
   );
   const [newMedName, setNewMedName] = useState('');
-  const [newMedDose, setNewMedDose] = useState('1 Tablet');
-  const [newMedFreq, setNewMedFreq] = useState('Once daily at bedtime (09:15 PM)');
-  const [newMedDays, setNewMedDays] = useState('21 Days');
-  const [newMedInstructions, setNewMedInstructions] = useState(
-    'Take 45 mins before scheduled phone curfew.'
-  );
+  const [newMedType, setNewMedType] = useState<string>('Tablets');
+  const [newMedM, setNewMedM] = useState('1');
+  const [newMedA, setNewMedA] = useState('0');
+  const [newMedE, setNewMedE] = useState('0');
+  const [newMedN, setNewMedN] = useState('1');
+  const [newMedFoodTiming, setNewMedFoodTiming] = useState<string>('After food');
+  const [newMedDays, setNewMedDays] = useState('7 Days');
+  const [newMedQty, setNewMedQty] = useState('14');
+  const [newMedQtyManual, setNewMedQtyManual] = useState(false);
+  const [newMedInstructions, setNewMedInstructions] = useState('');
+
+  // Auto-recompute Qty whenever M/A/E/N, type, or duration changes (unless manually typed)
+  useEffect(() => {
+    if (!newMedQtyManual) {
+      setNewMedQty(calculateTotalQuantity(newMedType, newMedM, newMedA, newMedE, newMedN, newMedDays));
+    }
+  }, [newMedType, newMedM, newMedA, newMedE, newMedN, newMedDays, newMedQtyManual]);
 
   // Sync form state whenever selected patient changes or updates
   useEffect(() => {
@@ -504,7 +621,16 @@ export const ClinicianPortalView: React.FC<Props> = ({
       setAssessment(activeCase.soapNote.assessment);
       setPlan(activeCase.soapNote.plan);
       setIsSoapSigned(activeCase.soapNote.isSigned);
-      setPatientMedications(activeCase.prescription?.medications || []);
+      setPatientMedications((activeCase.prescription?.medications || []).map(normalizeRxMedication));
+      setRxHospitalName(
+        activeCase.prescription?.doctorHospitalClinic || 'PhoneDeAddict Digital Behavioral Health Hospital'
+      );
+      setRxChiefComplaints(activeCase.prescription?.chiefComplaints || activeCase.chiefComplaint || '');
+      setRxDiagnosis(
+        activeCase.prescription?.clinicalDiagnosis ||
+          'ICD-10 F63.89 Compulsive Smartphone & Screen Dependency; G47.20 Circadian Sleep Phase Delay'
+      );
+      setRxNextReview(activeCase.prescription?.nextFollowUp || 'After 2 weeks (14 Days)');
     }
   }, [activeCase?.id, activeCase?.workflowStatus, activeCase?.prescribedScreenings.length]);
 
@@ -754,45 +880,87 @@ export const ClinicianPortalView: React.FC<Props> = ({
       showToast('Please enter a medicine or supplement name.', 'warning');
       return;
     }
+    const qty = newMedQty.trim() || calculateTotalQuantity(newMedType, newMedM, newMedA, newMedE, newMedN, newMedDays);
+    const doseSummary = formatDoseGridSummary(newMedM, newMedA, newMedE, newMedN);
     const item: PrescriptionMedication = {
       name: newMedName.trim(),
-      dosage: newMedDose.trim() || '1 Dose',
-      frequency: newMedFreq.trim() || 'Once daily',
-      timing: 'As directed by physician',
-      duration: newMedDays.trim() || '14 Days',
-      instructions: newMedInstructions.trim() || 'Take with water.'
+      medType: newMedType,
+      morningDose: newMedM.trim() || '0',
+      afternoonDose: newMedA.trim() || '0',
+      eveningDose: newMedE.trim() || '0',
+      nightDose: newMedN.trim() || '0',
+      foodTiming: newMedFoodTiming,
+      totalQty: qty,
+      dosage: `M:${newMedM || 0} A:${newMedA || 0} E:${newMedE || 0} N:${newMedN || 0}`,
+      frequency: doseSummary,
+      timing: newMedFoodTiming,
+      duration: newMedDays.trim() || '7 Days',
+      instructions: newMedInstructions.trim() || newMedFoodTiming
     };
     const updatedMeds = [...patientMedications, item];
     setPatientMedications(updatedMeds);
     setNewMedName('');
-    showToast(`Added ${item.name} (${item.duration}) to prescription draft.`);
+    setNewMedInstructions('');
+    setNewMedQtyManual(false);
+    showToast(`Added ${item.name} (${item.medType} • ${item.foodTiming} • Qty ${qty}) to prescription.`);
   };
 
   const handleFastPrescribe = (item: typeof FAST_FORMULARY_ITEMS[0]) => {
-    const medItem: PrescriptionMedication = {
-      name: item.name,
-      dosage: item.dosage,
-      frequency: item.frequency,
-      timing: 'As directed by physician',
-      duration: item.duration,
-      instructions: item.instructions
-    };
+    const medItem = normalizeRxMedication({
+      ...item,
+      timing: item.foodTiming
+    });
     setPatientMedications((prev) => [...prev, medItem]);
-    showToast(`Fast Prescribed: ${item.name} (${item.duration})`);
+    showToast(`Fast Prescribed: ${item.name} (${item.foodTiming} • ${item.duration})`);
   };
 
   const handleUpdateMedDuration = (index: number, newDuration: string) => {
     setPatientMedications((prev) =>
-      prev.map((m, i) => (i === index ? { ...m, duration: newDuration } : m))
+      prev.map((m, i) => {
+        if (i !== index) return m;
+        const norm = normalizeRxMedication(m);
+        const nextQty = calculateTotalQuantity(norm.medType, norm.morningDose, norm.afternoonDose, norm.eveningDose, norm.nightDose, newDuration);
+        return { ...norm, duration: newDuration, totalQty: nextQty };
+      })
     );
     showToast(`Updated duration to ${newDuration}`);
   };
 
-  const handleUpdateMedDosage = (index: number, newDosage: string) => {
+  const handleUpdateMedField = (index: number, patch: Partial<PrescriptionMedication>) => {
     setPatientMedications((prev) =>
-      prev.map((m, i) => (i === index ? { ...m, dosage: newDosage } : m))
+      prev.map((m, i) => {
+        if (i !== index) return m;
+        const merged = { ...normalizeRxMedication(m), ...patch };
+        if (
+          patch.morningDose !== undefined ||
+          patch.afternoonDose !== undefined ||
+          patch.eveningDose !== undefined ||
+          patch.nightDose !== undefined ||
+          patch.medType !== undefined
+        ) {
+          merged.frequency = formatDoseGridSummary(
+            merged.morningDose,
+            merged.afternoonDose,
+            merged.eveningDose,
+            merged.nightDose
+          );
+          if (patch.totalQty === undefined) {
+            merged.totalQty = calculateTotalQuantity(
+              merged.medType,
+              merged.morningDose,
+              merged.afternoonDose,
+              merged.eveningDose,
+              merged.nightDose,
+              merged.duration
+            );
+          }
+        }
+        if (patch.foodTiming !== undefined) {
+          merged.timing = patch.foodTiming;
+        }
+        return merged;
+      })
     );
-    showToast(`Updated dosage to ${newDosage}`);
   };
 
   const handleRemoveMedicineFromPatient = (index: number) => {
@@ -825,10 +993,15 @@ export const ClinicianPortalView: React.FC<Props> = ({
 
   const handleIssueAndOpenPrescription = () => {
     if (!activeCase) return;
-    const built = buildPrescriptionTemplate(activeCase, patientMedications, session);
+    const normalizedMeds = patientMedications.map(normalizeRxMedication);
+    const built = buildPrescriptionTemplate(activeCase, normalizedMeds, session);
     const updatedRx: MedicalPrescription = {
       ...built,
-      medications: [...patientMedications],
+      doctorHospitalClinic: rxHospitalName.trim() || built.doctorHospitalClinic,
+      chiefComplaints: rxChiefComplaints.trim() || activeCase.chiefComplaint,
+      clinicalDiagnosis: rxDiagnosis.trim() || built.clinicalDiagnosis,
+      nextFollowUp: rxNextReview.trim() || built.nextFollowUp,
+      medications: normalizedMeds,
       doctorName: session?.displayName || activeCase.doctorName,
       signedAt: new Date().toISOString(),
       digitalSignature: `SIG_${activeCase.doctorLicense}_${activeCase.consultationId}_${Date.now()}`
@@ -2264,83 +2437,173 @@ export const ClinicianPortalView: React.FC<Props> = ({
                 </button>
               </div>
 
+              {/* Hospital Letterhead, Complaints & Next Review Strip */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    Hospital / Clinic Name (Shown on Rx Header)
+                  </label>
+                  <input
+                    type="text"
+                    value={rxHospitalName}
+                    onChange={(e) => setRxHospitalName(e.target.value)}
+                    placeholder="e.g. PhoneDeAddict Digital Behavioral Health Hospital"
+                    className="w-full rounded-xl border border-slate-300 p-2 text-xs font-bold text-slate-900 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    Next Review / Follow-Up
+                  </label>
+                  <input
+                    type="text"
+                    value={rxNextReview}
+                    onChange={(e) => setRxNextReview(e.target.value)}
+                    placeholder="e.g. After 2 weeks (14 Days)"
+                    className="w-full rounded-xl border border-slate-300 p-2 text-xs font-bold text-slate-900 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    Chief Complaints
+                  </label>
+                  <input
+                    type="text"
+                    value={rxChiefComplaints}
+                    onChange={(e) => setRxChiefComplaints(e.target.value)}
+                    placeholder="Patient chief complaints..."
+                    className="w-full rounded-xl border border-slate-300 p-2 text-xs text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    Diagnosis (ICD-10)
+                  </label>
+                  <input
+                    type="text"
+                    value={rxDiagnosis}
+                    onChange={(e) => setRxDiagnosis(e.target.value)}
+                    placeholder="Clinical diagnosis..."
+                    className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-900 bg-white"
+                  />
+                </div>
+              </div>
+
               {/* Prescribed Medications Table */}
               <div className="space-y-2 pt-1">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                  <span className="font-serif text-lg font-black text-[#1672B9]">℞</span>
-                  <span>Current Prescribed Regimen ({patientMedications.length})</span>
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <span className="font-serif text-lg font-black text-[#1672B9]">℞</span>
+                    <span>Current Prescribed Regimen ({patientMedications.length})</span>
+                  </h4>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    M = Morning · A = Afternoon · E = Evening · N = Night
+                  </span>
+                </div>
 
                 {patientMedications.length > 0 ? (
-                  <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <div className="rounded-2xl border border-slate-200 overflow-x-auto bg-white">
+                    <table className="w-full text-left text-xs min-w-[780px]">
+                      <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
                         <tr>
-                          <th className="py-2.5 px-3">#</th>
-                          <th className="py-2.5 px-3">Medicine / Supplement</th>
-                          <th className="py-2.5 px-3">Dosage</th>
-                          <th className="py-2.5 px-3">Frequency</th>
-                          <th className="py-2.5 px-3">Duration (Days)</th>
-                          <th className="py-2.5 px-3 text-right">Remove</th>
+                          <th className="py-2.5 px-2.5 w-10">S.No</th>
+                          <th className="py-2.5 px-3">Medicine Name &amp; Food Intake</th>
+                          <th className="py-2.5 px-2.5">Type of Med</th>
+                          <th className="py-2.5 px-2 text-center w-12">M</th>
+                          <th className="py-2.5 px-2 text-center w-12">A</th>
+                          <th className="py-2.5 px-2 text-center w-12">E</th>
+                          <th className="py-2.5 px-2 text-center w-12">N</th>
+                          <th className="py-2.5 px-2.5">Duration</th>
+                          <th className="py-2.5 px-2 text-center w-16">Qty</th>
+                          <th className="py-2.5 px-2 text-right">Remove</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-slate-800">
-                        {patientMedications.map((m, idx) => (
-                          <tr key={idx} className="hover:bg-blue-50/30">
-                            <td className="py-3 px-3 font-mono font-bold text-slate-400">{idx + 1}</td>
-                            <td className="py-3 px-3">
-                              <span className="font-bold text-slate-900 block">{m.name}</span>
-                              <span className="text-[10px] text-slate-400">{m.instructions}</span>
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-800 text-[11px] mb-1">
-                                {m.dosage}
-                              </span>
-                              <div className="flex gap-1 flex-wrap">
-                                {['1 Tab', '2 Tab', '1 Cap', '2 Cap'].map((d) => (
-                                  <button
-                                    key={d}
-                                    type="button"
-                                    onClick={() => handleUpdateMedDosage(idx, d)}
-                                    className="text-[9px] px-1 rounded bg-slate-50 hover:bg-[#EAF3FC] text-slate-600 border border-slate-200 cursor-pointer"
-                                  >
-                                    {d}
-                                  </button>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 font-semibold text-[#1672B9]">{m.frequency}</td>
-                            <td className="py-3 px-3">
-                              <span className="inline-flex items-center gap-1 font-mono font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100 text-[11px] mb-1">
-                                <Clock className="w-3 h-3 text-indigo-500" /> {m.duration}
-                              </span>
-                              <div className="flex gap-1 flex-wrap">
-                                {['7d', '14d', '21d', '30d'].map((d) => {
-                                  const fullStr = d.replace('d', ' Days');
-                                  return (
+                        {patientMedications.map((rawMed, idx) => {
+                          const m = normalizeRxMedication(rawMed);
+                          return (
+                            <tr key={idx} className="hover:bg-blue-50/30">
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-slate-500">{idx + 1}</td>
+                              <td className="py-2.5 px-3 space-y-1">
+                                <span className="font-bold text-slate-900 block uppercase text-[11px]">{m.name}</span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {['After food', 'Before food', 'With food', 'As needed (SOS)'].map((ft) => (
+                                    <button
+                                      key={ft}
+                                      type="button"
+                                      onClick={() => handleUpdateMedField(idx, { foodTiming: ft })}
+                                      className={`text-[9px] px-1.5 py-0.5 rounded font-bold border cursor-pointer ${
+                                        m.foodTiming === ft
+                                          ? 'bg-[#09234B] text-white border-[#09234B]'
+                                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {ft}
+                                    </button>
+                                  ))}
+                                </div>
+                                {m.instructions && m.instructions !== m.foodTiming && (
+                                  <span className="text-[10px] text-slate-500 block">{m.instructions}</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5">
+                                <select
+                                  value={m.medType}
+                                  onChange={(e) => handleUpdateMedField(idx, { medType: e.target.value })}
+                                  className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold bg-white text-slate-800"
+                                >
+                                  {MED_TYPE_OPTIONS.map((t) => (
+                                    <option key={t} value={t}>{t}</option>
+                                  ))}
+                                </select>
+                              </td>
+                              {(['morningDose', 'afternoonDose', 'eveningDose', 'nightDose'] as const).map((field) => (
+                                <td key={field} className="py-2.5 px-1 text-center">
+                                  <input
+                                    type="text"
+                                    value={m[field]}
+                                    onChange={(e) => handleUpdateMedField(idx, { [field]: e.target.value })}
+                                    className="w-10 text-center rounded-lg border border-slate-200 py-1 font-mono font-bold text-slate-900 bg-slate-50 focus:bg-white focus:border-[#1672B9]"
+                                  />
+                                </td>
+                              ))}
+                              <td className="py-2.5 px-2.5">
+                                <span className="inline-flex items-center gap-1 font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100 text-[11px] mb-1">
+                                  {m.duration}
+                                </span>
+                                <div className="flex gap-1 flex-wrap">
+                                  {['5d', '7d', '14d', '21d', '30d'].map((d) => (
                                     <button
                                       key={d}
                                       type="button"
-                                      onClick={() => handleUpdateMedDuration(idx, fullStr)}
-                                      className="text-[9px] px-1.5 rounded bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold cursor-pointer"
+                                      onClick={() => handleUpdateMedDuration(idx, d.replace('d', ' Days'))}
+                                      className="text-[9px] px-1 rounded bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-mono font-bold cursor-pointer"
                                     >
                                       {d}
                                     </button>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveMedicineFromPatient(idx)}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2 text-center">
+                                <input
+                                  type="text"
+                                  value={m.totalQty}
+                                  onChange={(e) => handleUpdateMedField(idx, { totalQty: e.target.value })}
+                                  className="w-12 text-center rounded-lg border border-slate-200 py-1 font-mono font-black text-[#09234B] bg-white"
+                                />
+                              </td>
+                              <td className="py-2.5 px-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMedicineFromPatient(idx)}
+                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2351,61 +2614,133 @@ export const ClinicianPortalView: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* Add Custom Medicine Form */}
+              {/* Add Custom Medicine Form (Hospital Rx Format) */}
               <div className="rounded-2xl bg-[#EAF3FC]/50 border border-[#1672B9]/20 p-4 space-y-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <PlusCircle className="w-4 h-4 text-[#1672B9]" />
-                  <h4 className="font-bold uppercase tracking-wider text-slate-900">
-                    Add Custom Medicine, Dose &amp; Days
-                  </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <PlusCircle className="w-4 h-4 text-[#1672B9]" />
+                    <h4 className="font-bold uppercase tracking-wider text-slate-900">
+                      Add Medicine, Type, Schedule (M-A-E-N), Food Timing &amp; Qty
+                    </h4>
+                  </div>
+                  <span className="text-[10px] font-semibold text-slate-500">M=Morning · A=Afternoon · E=Evening · N=Night</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <input
-                    type="text"
-                    placeholder="Medicine Name (e.g. Melatonin 3mg)"
-                    value={newMedName}
-                    onChange={(e) => setNewMedName(e.target.value)}
-                    className="sm:col-span-2 rounded-xl border border-slate-300 p-2.5 font-semibold text-slate-900 bg-white"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Dose (e.g. 1 Tablet)"
-                    value={newMedDose}
-                    onChange={(e) => setNewMedDose(e.target.value)}
-                    className="rounded-xl border border-slate-300 p-2.5 text-slate-900 bg-white font-semibold"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Days (e.g. 21 Days)"
-                    value={newMedDays}
-                    onChange={(e) => setNewMedDays(e.target.value)}
-                    className="rounded-xl border border-slate-300 p-2.5 text-slate-900 bg-white font-mono font-bold"
-                  />
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1">Medicine Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. TAB MELATONIN 3MG / CAP NEXPRO RD 20"
+                      value={newMedName}
+                      onChange={(e) => setNewMedName(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 p-2 font-semibold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1">Type of Medicine</label>
+                    <select
+                      value={newMedType}
+                      onChange={(e) => setNewMedType(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 p-2 text-slate-900 bg-white font-semibold"
+                    >
+                      {MED_TYPE_OPTIONS.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1">Before / After Food</label>
+                    <select
+                      value={newMedFoodTiming}
+                      onChange={(e) => setNewMedFoodTiming(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 p-2 text-slate-900 bg-white font-semibold"
+                    >
+                      {FOOD_TIMING_OPTIONS.map((ft) => (
+                        <option key={ft} value={ft}>{ft}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1 text-center">Morning (M)</label>
+                    <input
+                      type="text"
+                      value={newMedM}
+                      onChange={(e) => setNewMedM(e.target.value)}
+                      placeholder="1"
+                      className="w-full text-center rounded-xl border border-slate-300 p-2 font-mono font-bold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1 text-center">Afternoon (A)</label>
+                    <input
+                      type="text"
+                      value={newMedA}
+                      onChange={(e) => setNewMedA(e.target.value)}
+                      placeholder="0"
+                      className="w-full text-center rounded-xl border border-slate-300 p-2 font-mono font-bold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1 text-center">Evening (E)</label>
+                    <input
+                      type="text"
+                      value={newMedE}
+                      onChange={(e) => setNewMedE(e.target.value)}
+                      placeholder="0"
+                      className="w-full text-center rounded-xl border border-slate-300 p-2 font-mono font-bold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1 text-center">Night (N)</label>
+                    <input
+                      type="text"
+                      value={newMedN}
+                      onChange={(e) => setNewMedN(e.target.value)}
+                      placeholder="1"
+                      className="w-full text-center rounded-xl border border-slate-300 p-2 font-mono font-bold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1">Duration</label>
+                    <input
+                      type="text"
+                      value={newMedDays}
+                      onChange={(e) => setNewMedDays(e.target.value)}
+                      placeholder="7 Days"
+                      className="w-full rounded-xl border border-slate-300 p-2 font-mono font-bold text-slate-900 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 block mb-1 text-center">Total Qty</label>
+                    <input
+                      type="text"
+                      value={newMedQty}
+                      onChange={(e) => {
+                        setNewMedQtyManual(true);
+                        setNewMedQty(e.target.value);
+                      }}
+                      placeholder="14"
+                      className="w-full text-center rounded-xl border border-slate-300 p-2 font-mono font-black text-[#09234B] bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
                   <input
                     type="text"
-                    placeholder="Frequency & Timing"
-                    value={newMedFreq}
-                    onChange={(e) => setNewMedFreq(e.target.value)}
-                    className="rounded-xl border border-slate-300 p-2.5 text-slate-900 bg-white"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Clinical Instructions"
+                    placeholder="Additional instruction (optional, e.g. Take with warm water / Thin layer on site)"
                     value={newMedInstructions}
                     onChange={(e) => setNewMedInstructions(e.target.value)}
-                    className="rounded-xl border border-slate-300 p-2.5 text-slate-900 bg-white"
+                    className="flex-1 rounded-xl border border-slate-300 p-2.5 text-slate-900 bg-white"
                   />
-                </div>
-
-                <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={handleAddMedicineToPatient}
-                    className="px-5 py-2.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                    className="px-5 py-2.5 rounded-xl bg-[#1672B9] hover:bg-[#125ea0] text-white font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     <span>+ Add Medicine to Prescription</span>

@@ -215,6 +215,13 @@ export interface MedicalInvoice {
 
 export interface PrescriptionMedication {
   name: string;
+  medType?: string;
+  morningDose?: string;
+  afternoonDose?: string;
+  eveningDose?: string;
+  nightDose?: string;
+  foodTiming?: string;
+  totalQty?: string;
   dosage: string;
   frequency: string;
   timing: string;
@@ -244,6 +251,9 @@ export interface MedicalPrescription {
   doctorSpecialty: string;
   doctorLicense: string;
   doctorHospitalClinic: string;
+  hospitalAddress?: string;
+  hospitalPhone?: string;
+  chiefComplaints?: string;
   clinicalDiagnosis: string;
   medications: PrescriptionMedication[];
   digitalTherapeutics: DigitalTherapeuticItem[];

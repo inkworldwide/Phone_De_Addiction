@@ -8,6 +8,7 @@ import { RescheduleModal, RescheduleTarget } from '../components/RescheduleModal
 import { TherapySessionModal } from '../components/TherapySessionModal';
 import { LabSummaryReportModal } from '../components/LabSummaryReportModal';
 import { downloadPrescriptionPdf } from '../utils/printDocument';
+import { normalizeRxMedication } from '../utils/prescriptionUtils';
 
 interface Props {
   session: UserSession;
@@ -444,20 +445,34 @@ export const AdultDashboardView: React.FC<Props> = ({
                       <div className="rounded-xl bg-[#EAF3FC]/70 border border-[#1672B9]/25 p-3 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <strong className="text-[#09234B] text-[11px]">
-                            Prescribed Medicines ({cons.prescription.rxNumber}) &bull; {cons.prescription.clinicalDiagnosis}
+                            Prescribed Medicines ({cons.prescription.rxNumber})
+                            {cons.prescription.doctorHospitalClinic ? ` • ${cons.prescription.doctorHospitalClinic}` : ''}
+                            {' '}• {cons.prescription.clinicalDiagnosis}
                           </strong>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {cons.prescription.medications.map((med, mIdx) => (
-                            <div key={`${cons.id}-dash-med-${mIdx}`} className="rounded-lg bg-white border border-slate-200 px-3 py-2">
-                              <div className="font-bold text-[#09234B]">
-                                {med.name} <span className="text-[#1672B9] font-mono">({med.dosage})</span>
+                          {cons.prescription.medications.map((rawMed, mIdx) => {
+                            const med = normalizeRxMedication(rawMed);
+                            return (
+                              <div key={`${cons.id}-dash-med-${mIdx}`} className="rounded-lg bg-white border border-slate-200 px-3 py-2 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-[#09234B] uppercase text-[11px]">
+                                    {mIdx + 1}. {med.name}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#EAF3FC] text-[#1672B9] font-bold text-[10px]">
+                                    {med.medType} &bull; Qty {med.totalQty}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-700 font-semibold flex flex-wrap items-center gap-x-2">
+                                  <span className="font-mono font-bold text-[#09234B]">
+                                    M:{med.morningDose} · A:{med.afternoonDose} · E:{med.eveningDose} · N:{med.nightDose}
+                                  </span>
+                                  <span>&bull; {med.foodTiming}</span>
+                                  <span>&bull; {med.duration}</span>
+                                </div>
                               </div>
-                              <div className="text-[10px] text-slate-600">
-                                {med.frequency} &bull; {med.duration}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

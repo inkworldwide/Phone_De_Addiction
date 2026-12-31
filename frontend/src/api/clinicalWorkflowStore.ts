@@ -186,24 +186,41 @@ const SEEDED_CONSULTATIONS: ClinicalConsultationRecord[] = [
       doctorName: 'Dr. Ananya Sharma',
       doctorSpecialty: 'Clinical Psychologist & Tele-Psychiatry',
       doctorLicense: 'RCI-ND-2024-884',
-      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Tele-Suite',
+      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Hospital',
+      hospitalAddress: '#76/C, Indiranagar Wellness Block, Bengaluru - 560038',
+      hospitalPhone: '(011) 14416 / +91 98765 01000',
+      chiefComplaints: 'Compulsive 8.4h daily scrolling, nocturnal bedtime procrastination (11 PM - 3 AM), and morning concentration fatigue.',
       clinicalDiagnosis: 'ICD-10 F63.89 Compulsive Smartphone Dependency; G47.20 Circadian Sleep Phase Delay',
       medications: [
         {
           name: 'Melatonin 3mg (Delayed Release)',
+          medType: 'Tablets',
+          morningDose: '0',
+          afternoonDose: '0',
+          eveningDose: '0',
+          nightDose: '1',
+          foodTiming: 'After food',
+          totalQty: '21',
           dosage: '1 Tablet',
           frequency: 'Once daily at night',
           timing: 'Take 45 mins before scheduled phone curfew (09:15 PM)',
           duration: '21 Days',
-          instructions: 'Non-habit-forming circadian alignment. Zero screen exposure after ingestion.'
+          instructions: 'Zero screen exposure after ingestion.'
         },
         {
           name: 'L-Theanine 200mg + Glycine 500mg',
+          medType: 'Capsule',
+          morningDose: '1',
+          afternoonDose: '0',
+          eveningDose: '0',
+          nightDose: '1',
+          foodTiming: 'Before food',
+          totalQty: '60',
           dosage: '1 Capsule',
-          frequency: 'Once daily in evening',
-          timing: 'With warm water at 08:30 PM',
+          frequency: 'Morning & Night',
+          timing: 'With warm water',
           duration: '30 Days',
-          instructions: 'Blunts dopamine-withdrawal restlessness and evening screen cravings.'
+          instructions: 'Blunts dopamine-withdrawal restlessness and screen cravings.'
         }
       ],
       digitalTherapeutics: [
@@ -314,16 +331,24 @@ const SEEDED_CONSULTATIONS: ClinicalConsultationRecord[] = [
       doctorName: 'Dr. Rajesh Kapoor',
       doctorSpecialty: 'Child & Adolescent Psychiatrist',
       doctorLicense: 'MCI-DL-2018-9921',
-      doctorHospitalClinic: 'PhoneDeAddict Adolescent Behavioral Unit',
+      doctorHospitalClinic: 'PhoneDeAddict Adolescent Behavioral Hospital & Care Unit',
+      chiefComplaints: '4+ hours/day competitive mobile gaming with midnight sleep disruption and parental screen boundary friction.',
       clinicalDiagnosis: 'ICD-10 F63.89 Adolescent Screen Impulse Disorder; Z62.820 Parent-Child Media Conflict',
       medications: [
         {
           name: 'Magnesium L-Threonate 144mg',
+          medType: 'Capsule',
+          morningDose: '0',
+          afternoonDose: '0',
+          eveningDose: '0',
+          nightDose: '1',
+          foodTiming: 'After food',
+          totalQty: '30',
           dosage: '1 Capsule',
           frequency: 'Once daily at bedtime',
           timing: 'After dinner (08:30 PM)',
           duration: '30 Days',
-          instructions: 'Non-habit-forming nutritional neurological support. Improves deep sleep continuity.'
+          instructions: 'Non-habit-forming neurological support. Improves deep sleep continuity.'
         }
       ],
       digitalTherapeutics: [
@@ -422,16 +447,24 @@ const SEEDED_CONSULTATIONS: ClinicalConsultationRecord[] = [
       doctorName: 'Dr. Priya Sharma',
       doctorSpecialty: 'Behavioral Addiction Coach',
       doctorLicense: 'BAC-IN-2022-771',
-      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Tele-Suite',
+      doctorHospitalClinic: 'PhoneDeAddict Digital Behavioral Health Hospital',
+      chiefComplaints: 'Follow-up maintenance tapering after successful smartphone habit remission.',
       clinicalDiagnosis: 'ICD-10 F63.89 Screen Impulse Control Remission (Full Recovery)',
       medications: [
         {
           name: 'Melatonin 3mg (Tapering Schedule)',
+          medType: 'Tablets',
+          morningDose: '0',
+          afternoonDose: '0',
+          eveningDose: '0',
+          nightDose: '0.5',
+          foodTiming: 'After food',
+          totalQty: '5',
           dosage: '0.5 Tablet (1.5mg)',
           frequency: 'Alternate nights for 10 days',
           timing: '09:30 PM',
           duration: '10 Days',
-          instructions: 'Gradual tapering off as natural melatonin production is fully re-established.'
+          instructions: 'Gradual tapering off as natural melatonin production is re-established.'
         }
       ],
       digitalTherapeutics: [

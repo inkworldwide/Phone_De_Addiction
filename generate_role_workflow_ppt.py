@@ -213,7 +213,7 @@ def create_role_workflow_presentation(output_path: str) -> None:
     sp = s_tf.paragraphs[0]
     sp.text = (
         "Step-by-step operational manual across Super Admin, Doctors / Clinicians, "
-        "Clinical Pathology Lab, Adult Patients, and Parent / Family Guardians — including Email OTP onboarding, "
+        "Clinical Pathology Lab, Adult Patients, and Parent / Family Guardians — including Email OTP / Auto-Approve onboarding, "
         "Medical & Psychological Testing, E-Prescriptions, Govt/NGO Schemes, and Revenue Sharing."
     )
     sp.font.name = "Segoe UI"
@@ -267,10 +267,10 @@ def create_role_workflow_presentation(output_path: str) -> None:
 
     rows_data = [
         ("Role / Login Type", "Portal Auto-Route", "Account / Demo Login", "Key Responsibilities & Data Scope"),
-        ("Super Admin\n(SuperAdmin)", "ADMIN PORTAL", "admin@phonedetox.org\n(Custom Admin Password)", "CMS, SMTP OTP & Approval Queue, Doctors/Patients/Lab Logins, Screeners, Therapies, Lab Tests, Revenue Splits & Govt/NGO Schemes"),
+        ("Super Admin\n(SuperAdmin)", "ADMIN PORTAL", "admin@phonedetox.org\n(Custom Admin Password)", "CMS, 1-Click OTP Toggle (ON/OFF Auto-Approve), SMTP & Approval Queue, Doctors/Patients/Lab Logins, Screeners, Therapies, Lab Tests, Splits & Schemes"),
         ("Clinical Psychologist /\nPsychiatrist", "CLINICIAN EMR", "dr.sharma@phonedetox.org\ndr.kapoor@phonedetox.org\n(Secret123!)", "Strict HIPAA isolation (sees ONLY own consulted patients). Prescribes Screeners, Medical Lab Tests, CBT Therapies, Medicines (PDF Rx) & Schedules"),
         ("Clinical Lab\nTechnician", "CLINICAL LAB PORTAL", "lab@phonedetox.org\n(Secret123!)", "Views Doctor-ordered Lab Queue, collects specimen barcodes (SPEC-), enters numeric & qualitative values with auto-flags & Summary Reports"),
-        ("Adult Patient\n(AdultPatient)", "ADULT CBT DASHBOARD", "adult@example.com\n(Secret123!) or New Signup", "Email OTP signup -> Book Doctor Slot -> Pay or apply Govt/NGO Scheme (₹0) -> Complete Screeners, Labs, Therapies, Print Rx & Offline Forest"),
+        ("Adult Patient\n(AdultPatient)", "ADULT CBT DASHBOARD", "adult@example.com\n(Secret123!) or New Signup", "OTP Signup OR Auto-Approve (OTP OFF) -> Book Slot -> Pay or apply Govt/NGO Scheme (₹0) -> Complete Screeners, Labs, Therapies, Print Rx & Forest"),
         ("Parent / Guardian &\nChild / Teen", "FAMILY PACTS PORTAL", "parent@example.com\naarav@example.com", "Links Teen/Child profiles, enforces screen curfews, monitors NGO Forest tree rewards & tracks adolescent therapy/clinical escalations"),
     ]
 
@@ -328,7 +328,7 @@ def create_role_workflow_presentation(output_path: str) -> None:
     )
 
     stages = [
-        ("STAGE 1", "Onboard & Approve", ["Patient registers + verifies Email OTP", "Admin approves OTP-verified profile", "Or Patient already approved under Govt/NGO Free Scheme"], BLUE),
+        ("STAGE 1", "Onboard (OTP / Auto)", ["OTP ON: Register -> Verify OTP -> Admin Approval", "OTP OFF: Registered users auto-approved & logged in", "Optional: Govt/NGO Free Scheme pre-approval"], BLUE),
         ("STAGE 2", "Book & Pay / Scheme", ["Select Specialist, Date & Live Slot", "Pay UPI/Card/Cash OR ₹0 via Approved Govt/NGO Scheme", "Consultation ID + GST Invoice issued"], INDIGO),
         ("STAGE 3", "Doctor Orders Tests", ["Doctor views ONLY own patient", "Prescribes Psychological Screeners", "Orders Medical Lab Tests (CBC, TSH, Vit-D, Urine Tox)"], BLUE),
         ("STAGE 4", "Lab Collects & Tests", ["Clinical Lab Tech collects specimen", "Enters numeric & Negative values", "Auto-flags Normal/Low/High/Critical + publishes Report"], GREEN),
@@ -363,24 +363,24 @@ def create_role_workflow_presentation(output_path: str) -> None:
         badge_color=NAVY
     )
 
-    add_step_card(s4, 0.65, 1.68, 5.88, 2.15, "STEP 1", "Sign In & Governance Overview", [
+    add_step_card(s4, 0.65, 1.68, 5.88, 2.15, "STEP 1", "Sign In & Quick OTP Mode Control", [
         "Open Sign In / Onboard and log in as Super Admin (admin@phonedetox.org).",
-        "Auto-routes to ADMIN PORTAL -> Governance & Escalations tab.",
-        "Review active high-risk clinical alerts (PHQ-9 / Crisis triggers) and clinic KPIs.",
-        "Use the System Audit Logs tab anytime for immutable HIPAA / DPDP activity trails."
+        "Auto-routes to ADMIN PORTAL -> Governance & Escalations overview tab.",
+        "Use the 1-click Registration OTP bar to switch OTP Verification ON or OFF.",
+        "When OTP is OFF, newly registered & pending users auto-approve immediately."
     ], accent=NAVY)
 
     add_step_card(s4, 6.80, 1.68, 5.88, 2.15, "STEP 2", "Configure Admin Email (SMTP) & Policy", [
         "Open Approvals & Email Config tab inside Admin Portal.",
-        "Enter Clinic Sender Email, SMTP Host, Port, SSL, Username & App Password.",
-        "Send a live Test OTP Email to confirm delivery before onboarding patients.",
-        "Toggle Require Email OTP Verification and Require Clinic Admin Approval switches."
+        "Use quick presets (Gmail, Outlook, Zoho, or Brevo Port 2525 Relay) & Test Email.",
+        "Toggle Email OTP Verification ON/OFF from the policy banner or form.",
+        "Turning OTP OFF automatically bypasses Admin Approval for instant activation."
     ], accent=BLUE)
 
     add_step_card(s4, 0.65, 4.02, 5.88, 2.15, "STEP 3", "Review & Approve Patient Registrations", [
-        "Patients who verified their Email OTP enter the Pending Approval Queue.",
-        "Inspect Patient Name, Email, Cohort (Adult / Parent / Teen), and OTP status.",
-        "Click Approve (activates login & sends welcome email) or Reject with reason.",
+        "When OTP is ON, verified patients wait in the Pending Approval Queue.",
+        "Inspect Applicant Name, Email, Cohort (Adult / Parent) & OTP verification badge.",
+        "Click Approve & Activate, Reject, or Approve All to clear the entire queue.",
         "Also approve/reject pending Clinician applications from Governance tab."
     ], accent=GREEN)
 
@@ -509,10 +509,10 @@ def create_role_workflow_presentation(output_path: str) -> None:
         "Review patient's written reflection and urge/distress reduction scores (Before -> After)."
     ], accent=INDIGO)
 
-    add_step_card(s7, 0.65, 4.02, 5.88, 2.15, "STEP 7", "SOAP Notes, Custom E-Prescription & Discharge", [
+    add_step_card(s7, 0.65, 4.02, 5.88, 2.15, "STEP 7", "SOAP Notes, Hospital E-Prescription & Discharge", [
         "Edit & sign Subjective, Objective, Assessment, and Plan clinical notes.",
-        "Add/edit/remove custom Medicines, Dosages, Frequency, Timing & Days (Duration).",
-        "Click Sign & Print Rx to generate digital signature E-Prescription + Download PDF.",
+        "Set Hospital Name, Med Type, M/A/E/N doses, Before/After Food, Days & Qty.",
+        "Click Sign & Print Rx to generate Hospital E-Prescription PDF + Next Review.",
         "When treatment completes, generate & print the Clinical Discharge Summary."
     ], accent=NAVY)
 
@@ -571,16 +571,16 @@ def create_role_workflow_presentation(output_path: str) -> None:
     add_header(
         s9,
         "ROLE WORKFLOW 4A: ADULT PATIENT",
-        "Adult Patient — Registration, OTP Verification, Booking & Diagnostics",
-        "Guided self-onboarding with Email OTP, real-time slot selection, Govt/NGO ₹0 subsidy support, and prescribed testing.",
+        "Adult Patient — Sign Up (Auto-Approve / OTP), Booking & Diagnostics",
+        "Seamless onboarding (instant auto-approval when OTP is OFF, or 6-digit Email OTP when ON), slot booking & prescribed tests.",
         badge_color=INDIGO
     )
 
-    add_step_card(s9, 0.65, 1.68, 5.88, 2.15, "STEP 1", "Sign Up & Verify Email OTP", [
-        "Open PATIENT REGISTER -> fill Name, Email, Phone, Cohort & Password.",
-        "Enter the 6-digit Verification OTP sent via Clinic Admin SMTP Email.",
-        "Wait for Clinic Admin approval (if enabled) -> receive approval email & sign in.",
-        "Existing patients sign in directly via Sign In / Onboard."
+    add_step_card(s9, 0.65, 1.68, 5.88, 2.15, "STEP 1", "Sign Up (OTP Off = Auto-Approve) or Sign In", [
+        "Open PATIENT REGISTER (or Quick Register in Find Doctors) & submit intake.",
+        "If OTP is OFF: Instant Auto-Approval activates account & signs in immediately.",
+        "If OTP is ON: Enter 6-digit Email OTP -> wait for Admin approval (if enabled).",
+        "Existing users sign in cleanly via Sign In / Onboard (or Find Doctors modal)."
     ], accent=BLUE)
 
     add_step_card(s9, 6.80, 1.68, 5.88, 2.15, "STEP 2", "Find Doctor & Check Real-Time Slots", [
@@ -665,7 +665,7 @@ def create_role_workflow_presentation(output_path: str) -> None:
     )
 
     add_step_card(s11, 0.65, 1.68, 5.88, 2.15, "STEP 1", "Parent Onboarding & Child / Teen Pairing", [
-        "Register as Parent / Guardian -> verify Email OTP -> receive Admin approval.",
+        "Register as Parent / Guardian -> Auto-Approved immediately if OTP is OFF (or via OTP).",
         "Log in (e.g., parent@example.com) -> auto-routes to FAMILY PACTS Portal.",
         "Pair child/teen profile (e.g., aarav@example.com) under verified family care.",
         "Teens/Children sign in to view shared streak goals without punitive surveillance."
