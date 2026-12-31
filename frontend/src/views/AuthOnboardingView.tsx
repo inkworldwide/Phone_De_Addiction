@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api, saveSession } from '../api/client';
 import { UserSession } from '../types';
 import { EmailOtpVerificationCard, RegistrationOtpState } from '../components/EmailOtpVerificationCard';
@@ -33,6 +33,15 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otpState, setOtpState] = useState<RegistrationOtpState | null>(null);
+  const [autoApproveMode, setAutoApproveMode] = useState(false);
+
+  useEffect(() => {
+    api.getVerificationPolicy()
+      .then((p) => {
+        if (p && p.requireEmailOtp === false) setAutoApproveMode(true);
+      })
+      .catch(() => {});
+  }, []);
 
   // Form Fields
   const [email, setEmail] = useState('');
@@ -189,6 +198,12 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
           <form onSubmit={handleFormSubmit} className="space-y-4">
             {mode === 'register' && (
               <>
+                {autoApproveMode && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-medium">
+                    <UserCheck className="w-4 h-4 shrink-0 text-emerald-600" />
+                    <span>Instant Activation Active: Email OTP is currently off — your account will be approved automatically.</span>
+                  </div>
+                )}
                 {/* Cohort Selector */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">

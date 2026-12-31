@@ -26,6 +26,20 @@ public class AuthController : ControllerBase
         _jwt = jwt;
     }
 
+    [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [HttpGet("verification-policy")]
+    public ActionResult<ApiResponse<object>> GetVerificationPolicy()
+    {
+        var settings = EmailOtpService.GetSettings();
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            RequireEmailOtp = settings.RequireEmailOtp,
+            RequireAdminApproval = settings.RequireEmailOtp && settings.RequireAdminApproval,
+            AutoApproveRegistrations = !settings.RequireEmailOtp
+        }));
+    }
+
     [HttpPost("register-adult")]
     public async Task<ActionResult<ApiResponse<object>>> RegisterAdult([FromBody] RegisterAdultRequest req)
     {
@@ -34,7 +48,7 @@ public class AuthController : ControllerBase
 
         var settings = EmailOtpService.GetSettings();
         var requireOtp = settings.RequireEmailOtp;
-        var requireApproval = settings.RequireAdminApproval;
+        var requireApproval = requireOtp && settings.RequireAdminApproval;
 
         var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "AdultPatient")
                    ?? new Role { Name = "AdultPatient", Description = "Adult Patient" };
@@ -132,7 +146,7 @@ public class AuthController : ControllerBase
 
         var settings = EmailOtpService.GetSettings();
         var requireOtp = settings.RequireEmailOtp;
-        var requireApproval = settings.RequireAdminApproval;
+        var requireApproval = requireOtp && settings.RequireAdminApproval;
 
         var role = await _db.Roles.FirstOrDefaultAsync(r => r.Name == "ParentGuardian")
                    ?? new Role { Name = "ParentGuardian", Description = "Parent or Guardian" };
@@ -338,6 +352,15 @@ public class AuthController : ControllerBase
         if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
 
+        var settings = EmailOtpService.GetSettings();
+        if (!settings.RequireEmailOtp && (user.Status == AccountStatus.PendingVerification || !user.IsEmailVerified))
+        {
+            user.IsEmailVerified = true;
+            user.Status = AccountStatus.Active;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+
         if (!user.IsEmailVerified)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("EMAIL_NOT_VERIFIED: Your email address has not been verified yet. Please enter your 6-digit OTP code.", "Email verification required."));
 
@@ -376,6 +399,15 @@ public class AuthController : ControllerBase
 
         if (user.Status == AccountStatus.Suspended || user.Status == AccountStatus.Deactivated)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("This account has been disabled by the administrator. Please contact clinic support.", "Account disabled."));
+
+        var settings = EmailOtpService.GetSettings();
+        if (!settings.RequireEmailOtp && (user.Status == AccountStatus.PendingVerification || !user.IsEmailVerified))
+        {
+            user.IsEmailVerified = true;
+            user.Status = AccountStatus.Active;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
 
         if (!user.IsEmailVerified)
             return Unauthorized(ApiResponse<AuthResponse>.Fail("EMAIL_NOT_VERIFIED: Your email address has not been verified yet. Please enter your 6-digit OTP code.", "Email verification required."));

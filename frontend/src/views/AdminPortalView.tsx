@@ -1526,6 +1526,7 @@ export const AdminPortalView: React.FC = () => {
     setSavingEmailConfig(true);
     setEmailTestStatus(null);
     try {
+      const otpEnabled = emailConfig.requireEmailOtp !== false;
       const saved = await api.updateEmailSettingsAdmin({
         fromEmail: emailConfig.fromEmail,
         fromName: emailConfig.fromName,
@@ -1534,16 +1535,76 @@ export const AdminPortalView: React.FC = () => {
         enableSsl: Boolean(emailConfig.enableSsl),
         smtpUsername: emailConfig.smtpUsername,
         smtpPassword: emailConfig.smtpPassword?.trim() ? emailConfig.smtpPassword.trim() : undefined,
-        requireEmailOtp: Boolean(emailConfig.requireEmailOtp),
-        requireAdminApproval: Boolean(emailConfig.requireAdminApproval),
+        requireEmailOtp: otpEnabled,
+        requireAdminApproval: otpEnabled ? Boolean(emailConfig.requireAdminApproval) : false,
         adminNotificationEmail: emailConfig.adminNotificationEmail
       });
       setEmailConfig((prev: any) => ({ ...prev, ...saved, smtpPassword: '' }));
-      showToast(`✓ Email & Verification Policy saved (Sender: ${saved.fromEmail}).`);
+      const [pend, pats, ov] = await Promise.all([
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPendingRegistrations(pend);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+      showToast(
+        otpEnabled
+          ? `✓ Email & OTP Policy saved (OTP ON, Sender: ${saved.fromEmail}).`
+          : `✓ OTP Verification turned OFF — newly registered users are approved automatically.`
+      );
     } catch (err: any) {
       setEmailTestStatus({ ok: false, msg: err?.message || 'Failed to save email settings.' });
     } finally {
       setSavingEmailConfig(false);
+    }
+  };
+
+  const handleToggleOtpPolicy = async (enableOtp: boolean) => {
+    if (savingEmailConfig) return;
+    setSavingEmailConfig(true);
+    setEmailTestStatus(null);
+    try {
+      const saved = await api.updateEmailSettingsAdmin({
+        requireEmailOtp: enableOtp,
+        ...(enableOtp ? {} : { requireAdminApproval: false })
+      });
+      setEmailConfig((prev: any) => ({ ...prev, ...saved, smtpPassword: '' }));
+      const [pend, pats, ov] = await Promise.all([
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPendingRegistrations(pend);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+      showToast(
+        enableOtp
+          ? '✓ Email OTP verification ENABLED for new registrations.'
+          : '✓ Email OTP verification DISABLED — all new registrations are approved automatically.'
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Unable to update OTP verification setting.');
+    } finally {
+      setSavingEmailConfig(false);
+    }
+  };
+
+  const handleApproveAllRegistrations = async () => {
+    if (pendingRegistrations.length === 0) return;
+    try {
+      const res = await api.approveAllPendingRegistrationsAdmin();
+      showToast(`✓ Approved ${res?.approvedCount ?? pendingRegistrations.length} pending registration(s).`);
+      const [pend, pats, ov] = await Promise.all([
+        api.getPendingRegistrationsAdmin().catch(() => []),
+        api.getAllPatientsAdmin().catch(() => []),
+        api.getAdminOverview().catch(() => null)
+      ]);
+      setPendingRegistrations(pend);
+      setPatientsList(pats);
+      if (ov) setOverview(ov);
+    } catch (err: any) {
+      alert(err?.message || 'Error approving pending registrations.');
     }
   };
 
@@ -1937,6 +1998,72 @@ export const AdminPortalView: React.FC = () => {
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Care Fund (INR)</span>
               <div className="text-3xl font-black text-emerald-700 mt-1">₹{overview?.careFundDonationsINR || '2,500'}</div>
               <span className="text-[11px] font-semibold text-emerald-600">Section 80G Receipts Issued</span>
+            </div>
+          </div>
+
+          {/* Quick Registration OTP & Auto-Approval Control Bar */}
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+            emailConfig.requireEmailOtp !== false
+              ? 'bg-white border-slate-200'
+              : 'bg-emerald-50/70 border-emerald-200'
+          }`}>
+            <div className="flex items-start sm:items-center gap-3">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                emailConfig.requireEmailOtp !== false
+                  ? 'bg-[#EAF3FC] text-[#1672B9]'
+                  : 'bg-emerald-100 text-emerald-700'
+              }`}>
+                <Mail className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900">Registration Email OTP Verification</span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                    emailConfig.requireEmailOtp !== false
+                      ? 'bg-[#EAF3FC] text-[#1672B9] border border-[#1672B9]/20'
+                      : 'bg-emerald-600 text-white'
+                  }`}>
+                    {emailConfig.requireEmailOtp !== false ? 'OTP Required (ON)' : 'OTP Disabled • Auto-Approve Active'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  {emailConfig.requireEmailOtp !== false
+                    ? 'New patients must verify a 6-digit email OTP before account activation. Turn OFF if SMTP email is unavailable.'
+                    : 'OTP verification is OFF. Registered users are automatically approved and activated immediately.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={savingEmailConfig}
+                onClick={() => handleToggleOtpPolicy(emailConfig.requireEmailOtp === false)}
+                className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-50 ${
+                  emailConfig.requireEmailOtp !== false
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-[#09234B] hover:bg-[#123972] text-white'
+                }`}
+              >
+                {emailConfig.requireEmailOtp !== false ? (
+                  <>
+                    <ToggleLeft className="w-4 h-4" />
+                    <span>Turn OTP OFF (Auto-Approve)</span>
+                  </>
+                ) : (
+                  <>
+                    <ToggleRight className="w-4 h-4" />
+                    <span>Turn OTP ON</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('email-approvals')}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                SMTP &amp; Queue ({pendingRegistrations.length}) &rarr;
+              </button>
             </div>
           </div>
 
@@ -4286,13 +4413,24 @@ export const AdminPortalView: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={loadAllAdminData}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer self-start"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Refresh Queue
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start">
+                {pendingRegistrations.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleApproveAllRegistrations}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Approve All ({pendingRegistrations.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={loadAllAdminData}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh Queue
+                </button>
+              </div>
             </div>
 
             {pendingRegistrations.length === 0 ? (
@@ -4398,6 +4536,53 @@ export const AdminPortalView: React.FC = () => {
               </span>
             </div>
 
+            {/* Instant OTP Enable / Disable Switch Banner */}
+            <div className={`rounded-2xl p-4 sm:p-5 border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+              emailConfig.requireEmailOtp !== false
+                ? 'bg-[#EAF3FC]/60 border-[#1672B9]/25'
+                : 'bg-emerald-50 border-emerald-200'
+            }`}>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-extrabold text-slate-900">Email OTP Verification Mode</span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                    emailConfig.requireEmailOtp !== false
+                      ? 'bg-[#1672B9] text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}>
+                    {emailConfig.requireEmailOtp !== false ? 'Enabled' : 'Disabled • Auto-Approve Active'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  {emailConfig.requireEmailOtp !== false
+                    ? 'Patients must enter a 6-digit OTP email code to activate their account.'
+                    : 'OTP verification is OFF. Registered users are approved automatically and logged in immediately without email dependency.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingEmailConfig}
+                onClick={() => handleToggleOtpPolicy(emailConfig.requireEmailOtp === false)}
+                className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-sm shrink-0 disabled:opacity-50 ${
+                  emailConfig.requireEmailOtp !== false
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-[#09234B] hover:bg-[#123972] text-white'
+                }`}
+              >
+                {emailConfig.requireEmailOtp !== false ? (
+                  <>
+                    <ToggleLeft className="w-4 h-4" />
+                    <span>Disable OTP (Auto-Approve Users)</span>
+                  </>
+                ) : (
+                  <>
+                    <ToggleRight className="w-4 h-4" />
+                    <span>Enable OTP Verification</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {/* Quick SMTP Presets */}
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-bold text-slate-600">Quick SMTP Presets:</span>
@@ -4421,6 +4606,13 @@ export const AdminPortalView: React.FC = () => {
                 className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 cursor-pointer"
               >
                 Zoho Mail India (587)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmailConfig((p: any) => ({ ...p, smtpHost: 'smtp-relay.brevo.com', smtpPort: 2525, enableSsl: true }))}
+                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 cursor-pointer"
+              >
+                Brevo SMTP Relay (2525)
               </button>
             </div>
 
@@ -4516,32 +4708,49 @@ export const AdminPortalView: React.FC = () => {
               </div>
 
               {/* Onboarding Gate Switches */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[#EAF3FC]/60 border border-[#1672B9]/20">
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={emailConfig.requireEmailOtp !== false}
-                    onChange={(e) => setEmailConfig({ ...emailConfig, requireEmailOtp: e.target.checked })}
-                    className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Require Email OTP on Patient Registration</span>
-                    <span className="text-[11px] text-slate-600">Triggers a 6-digit OTP to the patient&apos;s email before verification completes.</span>
-                  </div>
-                </label>
+              <div className="space-y-3 p-4 rounded-2xl bg-[#EAF3FC]/60 border border-[#1672B9]/20">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={emailConfig.requireEmailOtp !== false}
+                      onChange={(e) => setEmailConfig({
+                        ...emailConfig,
+                        requireEmailOtp: e.target.checked,
+                        ...(e.target.checked ? {} : { requireAdminApproval: false })
+                      })}
+                      className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Require Email OTP on Patient Registration</span>
+                      <span className="text-[11px] text-slate-600">When OFF, newly registered users skip OTP verification and get approved automatically.</span>
+                    </div>
+                  </label>
 
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={emailConfig.requireAdminApproval !== false}
-                    onChange={(e) => setEmailConfig({ ...emailConfig, requireAdminApproval: e.target.checked })}
-                    className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Require Admin Approval After OTP Verification</span>
-                    <span className="text-[11px] text-slate-600">Verified patients wait in Pending Approvals until Admin approves their account.</span>
+                  <label className={`flex items-start gap-2.5 ${emailConfig.requireEmailOtp === false ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      disabled={emailConfig.requireEmailOtp === false}
+                      checked={emailConfig.requireEmailOtp !== false && emailConfig.requireAdminApproval !== false}
+                      onChange={(e) => setEmailConfig({ ...emailConfig, requireAdminApproval: e.target.checked })}
+                      className="mt-0.5 rounded text-[#1672B9] h-4 w-4"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Require Admin Approval After OTP Verification</span>
+                      <span className="text-[11px] text-slate-600">
+                        {emailConfig.requireEmailOtp === false
+                          ? 'Bypassed automatically while Email OTP is OFF — new users are active immediately.'
+                          : 'Verified patients wait in Pending Approvals until Admin approves their account.'}
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
+                {emailConfig.requireEmailOtp === false && (
+                  <div className="rounded-xl bg-emerald-100/80 border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-900">
+                    Auto-Approval Mode Active: Email OTP &amp; manual approval gates are turned off. New patient registrations activate immediately upon signup.
                   </div>
-                </label>
+                )}
               </div>
 
               {emailTestStatus && (

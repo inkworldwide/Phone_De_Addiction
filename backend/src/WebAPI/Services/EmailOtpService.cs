@@ -116,7 +116,7 @@ public static class EmailOtpService
             hasPw,
             isConfigured,
             s.RequireEmailOtp,
-            s.RequireAdminApproval,
+            s.RequireEmailOtp && s.RequireAdminApproval,
             s.AdminNotificationEmail,
             s.UpdatedAtUtc
         );
@@ -144,9 +144,13 @@ public static class EmailOtpService
                 current.SmtpPassword = req.SmtpPassword.Trim();
 
             if (req.RequireEmailOtp.HasValue)
+            {
                 current.RequireEmailOtp = req.RequireEmailOtp.Value;
+                if (!current.RequireEmailOtp)
+                    current.RequireAdminApproval = false;
+            }
             if (req.RequireAdminApproval.HasValue)
-                current.RequireAdminApproval = req.RequireAdminApproval.Value;
+                current.RequireAdminApproval = current.RequireEmailOtp && req.RequireAdminApproval.Value;
             if (!string.IsNullOrWhiteSpace(req.AdminNotificationEmail))
                 current.AdminNotificationEmail = req.AdminNotificationEmail.Trim();
 

@@ -236,6 +236,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email })
     }),
+  getVerificationPolicy: () =>
+    request<{ requireEmailOtp: boolean; requireAdminApproval: boolean; autoApproveRegistrations: boolean }>('/auth/verification-policy', {
+      cache: 'no-store'
+    }),
   getCurrentUser: () => request<any>('/auth/me'),
   updateMyProfile: (data: {
     email?: string;
@@ -530,6 +534,8 @@ export const api = {
   getPendingRegistrationsAdmin: () => request<any[]>('/admin/registrations/pending'),
   approveRegistrationAdmin: (id: string) =>
     request<any>(`/admin/registrations/${id}/approve`, { method: 'PUT' }),
+  approveAllPendingRegistrationsAdmin: () =>
+    request<any>('/admin/registrations/approve-all', { method: 'PUT' }),
   rejectRegistrationAdmin: (id: string, reason?: string) =>
     request<any>(`/admin/registrations/${id}/reject`, {
       method: 'PUT',

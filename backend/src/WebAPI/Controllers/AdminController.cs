@@ -1297,16 +1297,43 @@ public class AdminController : ControllerBase
     public async Task<ActionResult<ApiResponse<PublicEmailSettingsResponse>>> UpdateEmailSettings([FromBody] UpdateEmailSettingsRequest req)
     {
         var updated = EmailOtpService.SaveSettings(req);
+
+        var autoApprovedCount = 0;
+        if (!updated.RequireEmailOtp)
+        {
+            var pendingUsers = await _db.Users
+                .Where(u => !u.IsDeleted
+                    && u.Status != AccountStatus.Suspended
+                    && u.Status != AccountStatus.Deactivated
+                    && (u.Status == AccountStatus.PendingVerification || !u.IsEmailVerified))
+                .ToListAsync();
+
+            foreach (var pu in pendingUsers)
+            {
+                pu.IsEmailVerified = true;
+                pu.Status = AccountStatus.Active;
+                pu.UpdatedAtUtc = DateTime.UtcNow;
+                autoApprovedCount++;
+            }
+        }
+
         await _db.AuditLogs.AddAsync(new AuditLog
         {
             UserId = GetUserId(),
             Action = "EmailSettingsUpdated",
             EntityName = "SystemEmailConfig",
             EntityId = updated.FromEmail,
-            NewValuesJson = $"From={updated.FromEmail}; RequireOTP={updated.RequireEmailOtp}; RequireApproval={updated.RequireAdminApproval}"
+            NewValuesJson = $"From={updated.FromEmail}; RequireOTP={updated.RequireEmailOtp}; RequireApproval={updated.RequireAdminApproval}; AutoApprovedPending={autoApprovedCount}"
         });
         await _db.SaveChangesAsync();
-        return Ok(ApiResponse<PublicEmailSettingsResponse>.Ok(updated, "Admin email & verification policy saved."));
+
+        var msg = !updated.RequireEmailOtp
+            ? autoApprovedCount > 0
+                ? $"OTP verification turned OFF. New users will be approved automatically, and {autoApprovedCount} pending account(s) were auto-approved."
+                : "OTP verification turned OFF. Registered users will be approved automatically."
+            : "Email OTP verification policy & SMTP settings saved.";
+
+        return Ok(ApiResponse<PublicEmailSettingsResponse>.Ok(updated, msg));
     }
 
     [HttpPost("email-settings/test")]
@@ -1382,6 +1409,37 @@ public class AdminController : ControllerBase
             Status = user.Status.ToString(),
             user.IsEmailVerified
         }, $"Account for {user.Email} approved & activated."));
+    }
+
+    [HttpPut("registrations/approve-all")]
+    public async Task<ActionResult<ApiResponse<object>>> ApproveAllPendingRegistrations()
+    {
+        var pendingUsers = await _db.Users
+            .Where(u => !u.IsDeleted
+                && u.Status != AccountStatus.Suspended
+                && u.Status != AccountStatus.Deactivated
+                && (u.Status == AccountStatus.PendingVerification || !u.IsEmailVerified))
+            .ToListAsync();
+
+        foreach (var user in pendingUsers)
+        {
+            user.IsEmailVerified = true;
+            user.Status = AccountStatus.Active;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+        }
+
+        await _db.AuditLogs.AddAsync(new AuditLog
+        {
+            UserId = GetUserId(),
+            Action = "BulkRegistrationApproved",
+            EntityName = "User",
+            EntityId = "ALL_PENDING",
+            NewValuesJson = $"Bulk approved {pendingUsers.Count} pending registration(s)"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(ApiResponse<object>.Ok(new { ApprovedCount = pendingUsers.Count },
+            $"{pendingUsers.Count} pending registration(s) approved & activated."));
     }
 
     [HttpPut("registrations/{id}/reject")]

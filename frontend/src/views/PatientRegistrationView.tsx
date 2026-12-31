@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   UserPlus, 
   ShieldCheck, 
@@ -41,6 +41,15 @@ export const PatientRegistrationView: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [registeredSession, setRegisteredSession] = useState<UserSession | null>(null);
   const [otpState, setOtpState] = useState<RegistrationOtpState | null>(null);
+  const [autoApproveMode, setAutoApproveMode] = useState(false);
+
+  useEffect(() => {
+    api.getVerificationPolicy()
+      .then((p) => {
+        if (p && p.requireEmailOtp === false) setAutoApproveMode(true);
+      })
+      .catch(() => {});
+  }, []);
 
   // Form Fields
   const [firstName, setFirstName] = useState('');
@@ -234,6 +243,13 @@ export const PatientRegistrationView: React.FC<Props> = ({
               Already Registered? Sign In &rarr;
             </button>
           </div>
+
+          {autoApproveMode && (
+            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              <span>Instant Auto-Approval Active: Email OTP verification is currently turned off — your account will be activated immediately after registration.</span>
+            </div>
+          )}
 
           {error && (
             <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs flex items-center gap-2">
